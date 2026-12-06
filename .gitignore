@@ -47,3 +47,6 @@ db/
 smegmap_pkg/
 smegmap_main.py
 SMEGMapBuilder.spec
+# jurnal intern (VIN, anti-furt, licente harti) - NU se publica
+NOTES.md
+README_SMEG_MAP_BUILDER.md

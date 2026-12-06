@@ -249,8 +249,7 @@ function nmea(){
       var o;try{o=JSON.parse(x.responseText);}catch(e){return;}
       if(!o||!o.fix)return;
       var al=$('al');
-      if(al){var t=(al.innerHTML||'').replace(/\s/g,'');
-        if(t===''||t==='--'||t==='none'||t==='0m')al.innerHTML=Math.round(o.alt)+' m';}
+      if(al&&o.alt!==null&&o.alt!==undefined)al.innerHTML=Math.round(o.alt)+' m';
       var adr=$('adr');
       if(adr){var a=(adr.innerHTML||'').replace(/\s/g,'');
         if(a===''||a==='--'||a.toLowerCase()==='none')

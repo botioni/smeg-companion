@@ -13,7 +13,7 @@ import java.util.List;
 final class AdvancedTab {
     private final MainActivity app;
     /** Trebuie sa fie egal cu PAGE_BUILD din SMEG Bridge. */
-    static final int PAGE_BUILD = 54;
+    static final int PAGE_BUILD = 55;
     private ScrollView root;
     private LinearLayout box;
     private TextView status;

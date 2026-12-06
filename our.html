@@ -100,7 +100,7 @@ var TOPP=62;
 var LEFTP=56;
 var BOTP=16;
 var RIGHTP=10;
-var PB=54;
+var PB=55;
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm)B=decodeURIComponent(qm[1]);
 var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);
 var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);
@@ -249,8 +249,7 @@ function nmea(){
       var o;try{o=JSON.parse(x.responseText);}catch(e){return;}
       if(!o||!o.fix)return;
       var al=$('al');
-      if(al){var t=(al.innerHTML||'').replace(/\s/g,'');
-        if(t===''||t==='--'||t==='none'||t==='0m')al.innerHTML=Math.round(o.alt)+' m';}
+      if(al&&o.alt!==null&&o.alt!==undefined)al.innerHTML=Math.round(o.alt)+' m';
       var adr=$('adr');
       if(adr){var a=(adr.innerHTML||'').replace(/\s/g,'');
         if(a===''||a==='--'||a.toLowerCase()==='none')

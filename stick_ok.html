@@ -1,0 +1,305 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/1999/REC-html401-19991224/loose.dtd">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>SMEG+ Companion</title>
+<style type="text/css">
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:#0d1f30}
+::-webkit-scrollbar-thumb{background:#2a5a82;border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:#38bdf8}
+html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,Helvetica,sans-serif;width:100%;height:100%;overflow:hidden}
+#wrap{position:fixed;left:56px;right:10px;top:62px;bottom:16px;padding:0}
+.card{background:#0d1f30;border:1px solid #1b3a55}
+#left{position:absolute;left:0;top:0;bottom:0;width:60%}
+#right{position:absolute;right:0;top:0;bottom:0;width:39.5%}
+.hd{padding:8px 12px;border-bottom:1px solid #1b3a55;font-size:14px;font-weight:bold;color:#8cc6f0;letter-spacing:1px}
+.hd .dot{display:inline-block;width:8px;height:8px;background:#34d399;border-radius:4px;margin-right:6px}
+.hd .r{float:right;letter-spacing:0;font-weight:normal;color:#7fa3c0;font-size:11px}
+.bat{display:inline-block;width:24px;height:11px;background:#0a1724;border:1px solid #a9c4dc;border-radius:2px;padding:0;position:relative;vertical-align:middle;margin-right:8px}
+.bat i{display:block;height:100%;width:0%;background:#37d67a;border-radius:1px}
+.bat:after{content:"";position:absolute;right:-4px;top:2px;width:2px;height:5px;background:#a9c4dc;border-radius:0 1px 1px 0}
+.sig{display:inline-block;vertical-align:middle}
+.sig b{display:inline-block;width:3px;margin-left:2px;background:#2c4a63;vertical-align:bottom;border-radius:1px}
+#s1{height:4px}#s2{height:7px}#s3{height:10px}#s4{height:13px}
+.sig b.on{background:#37d67a}
+.bd{padding:8px 10px}
+.it{background:#112a40;padding:6px 8px 6px 34px;margin-bottom:5px;border-left:3px solid #38bdf8;position:relative;overflow:hidden}
+.ico{position:absolute;left:7px;top:8px;width:19px;height:19px;border-radius:10px;color:#04121e;font-weight:bold;font-size:11px;text-align:center;line-height:19px}
+.it .top{font-size:13px;font-weight:bold;color:#e8f2fb}
+.it .top .tm{float:right;color:#7fa3c0;font-weight:normal;font-size:10.5px}
+.it .tx{font-size:12.5px;color:#c6d8e8;line-height:1.25;max-height:34px;overflow:hidden;margin-top:2px}
+.it.open .tx{max-height:200px}
+.hint{display:none}
+#banner{display:none;position:absolute;left:60px;right:18px;top:2px;background:#3b1518;color:#ffb3b3;text-align:center;font-size:12px;padding:3px;z-index:15;border:1px solid #ff6b6b}
+#ovl{display:none;position:absolute;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,0.65);z-index:20}
+#ovp{width:560px;min-height:180px;margin:70px auto 0 auto;background:#0d1f30;border:1px solid #2f9be0;padding:14px 16px 12px 16px}
+#ovt{font-size:16px;font-weight:bold;color:#8cc6f0;margin-bottom:8px}
+#ovx{font-size:13.5px;line-height:1.35;color:#e8f2fb;max-height:170px;overflow:auto}
+#ovb{margin-top:12px;padding:9px 22px;background:#1d5fbf;border:1px solid #3b82f6;color:#fff;font-size:14px;font-weight:bold;float:right}
+.sb{text-align:center;padding:6px 0 2px 0}
+.adr{font-size:13px;color:#cfe4f5;text-align:center;padding:2px 8px;margin-top:6px;max-height:36px;overflow:hidden;line-height:1.25}
+.sp{font-size:60px;font-weight:bold;color:#34d399;line-height:1;letter-spacing:-1px}
+.un{font-size:12px;color:#8cc6f0;letter-spacing:3px;margin-top:2px}
+.gw{height:8px;background:#14304a;margin:10px 12px 12px 12px;border-radius:4px;overflow:hidden}
+.gf{height:8px;width:0%;background:#34d399;border-radius:4px}
+.row{padding:6px 12px;border-top:1px solid #16324a;font-size:12px}
+.row .k{color:#8cc6f0;float:left}
+.row .v{float:right;font-weight:bold}
+.vin{font-family:monospace;font-size:9px;text-align:right;white-space:nowrap;overflow:hidden}
+.vincell{padding:5px 8px;border-top:1px solid #16324a;font-size:12px}
+.vincell .k{margin-bottom:1px}
+.pill{float:right;font-size:10.5px;padding:2px 9px;min-width:44px;text-align:center;background:#15324b;color:#8cc6f0;font-weight:bold;letter-spacing:0;border-radius:8px}
+.on{background:#0f3b2a;color:#34d399}
+.off{background:#3b1518;color:#ff8a8a}
+.tbl{width:100%;border-collapse:collapse;table-layout:fixed}.tbl td{padding:7px 8px;border-top:1px solid #16324a;font-size:13px}.tbl td.k{color:#8cc6f0;width:46%}.tbl td.v{text-align:right;font-weight:bold;overflow:hidden;white-space:nowrap;color:#ffffff}.m{color:#7fa3c0;font-size:12.5px;padding:6px}
+.msg{font-size:11px;color:#37d67a;padding:6px 10px;min-height:12px}
+#n{overflow:hidden;padding-right:2px}
+.offbox{text-align:center;padding:60px 14px 0 14px}
+.offt{font-size:15px;font-weight:bold;color:#ff9a9a}
+.offs{font-size:12px;color:#8fb0c9;margin-top:8px;line-height:1.4}
+.offdot{display:inline-block;width:10px;height:10px;background:#ff6b6b;border-radius:5px;margin-right:7px}
+.clear{clear:both}
+</style>
+</head>
+<body>
+<div id="banner">Telefonul nu este conectat (API indisponibil)</div>
+<div id="wrap">
+  <div id="left" class="card">
+    <div class="hd"><span class="dot" id="dot"></span>NOTIFICARI<span class="r" id="ph"><span class="bat"><i id="bfill"></i></span><span class="sig"><b id="s1"></b><b id="s2"></b><b id="s3"></b><b id="s4"></b></span></span></div>
+    <div class="bd"><div id="n" class="m"><div style="text-align:center;padding-top:40px">Se incarca...</div></div></div>
+  </div>
+  <div id="right" class="card">
+    <div class="hd">MASINA<span class="pill" id="sv">--</span></div>
+    <div class="sb">
+      <div class="sp" id="sp">--</div>
+      <div class="un">KM/H</div>
+      <div class="adr" id="adr">--</div>
+      <div class="gw"><div class="gf" id="gb"></div></div>
+    </div>
+    <table class="tbl" width="100%" cellspacing="0" cellpadding="0" border="0">
+      
+      <tr><td class="k">Kilometraj</td><td class="v" id="km">--</td></tr>
+      <tr><td class="k">Autonomie</td><td class="v" id="au">--</td></tr>
+      <tr><td class="k">Combustibil</td><td class="v" id="fu">--</td></tr>
+      <tr><td class="k">Altitudine</td><td class="v" id="al">--</td></tr>
+    </table>
+    <div id="msg" class="msg"></div>
+  </div>
+  <div class="clear"></div>
+</div>
+<div id="ovl" onclick="closeN()"><div id="ovp" onclick="event.cancelBubble=true"><div id="ovt"></div><div id="ovx"></div><div id="ovb" onclick="closeN()">OK</div><div class="clear"></div></div></div>
+<script type="text/javascript">
+var B='http://10.165.237.41:8080';
+var PB=999;
+try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm)B=decodeURIComponent(qm[1]);}catch(e){}
+function $(i){return document.getElementById(i);}
+function clean(v){if(v===undefined||v===null)return '';var t=String(v).trim();if(t===''||t==='0'||t.toLowerCase()==='none'||t.toLowerCase()==='null')return '';return t;}
+function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+var C={};
+function set(id,v){v=String(v);if(C[id]!==v){var el=$(id);if(el)el.innerHTML=v;C[id]=v;}}
+function app(n){
+  if(!n)return ['','#38bdf8'];
+  var s=(''+n).toLowerCase();
+  if(s.indexOf('whatsapp')>=0)return ['WhatsApp','#25d366'];
+  if(s.indexOf('telegram')>=0)return ['Telegram','#2aabee'];
+  if(s.indexOf('huawei')>=0)return ['Huawei Health','#e8453c'];
+  if(s.indexOf('messag')>=0||s.indexOf('sms')>=0)return ['Mesaje','#34a853'];
+  if(s.indexOf('gmail')>=0||s.indexOf('mail')>=0)return ['Mail','#ea4335'];
+  if(s.indexOf('spotify')>=0)return ['Spotify','#1db954'];
+  if(s.indexOf('olx')>=0)return ['OLX','#ff6a00'];
+  if(s.indexOf('facebook')>=0)return ['Facebook','#1877f2'];
+  if(s.indexOf('messenger')>=0)return ['Messenger','#0084ff'];
+  if(s.indexOf('instagram')>=0)return ['Instagram','#e1306c'];
+  if(s.indexOf('youtube')>=0)return ['YouTube','#ff0000'];
+  if(s.indexOf('viber')>=0)return ['Viber','#7360f2'];
+  if(s.indexOf('tiktok')>=0)return ['TikTok','#25f4ee'];
+  if(s.indexOf('emag')>=0)return ['eMAG','#005eb8'];
+  if(s.indexOf('mi ')>=0||s.indexOf('xiaomi')>=0)return ['Mi','#ff6900'];
+  if(s.indexOf('samsung')>=0)return ['Samsung','#1428a0'];
+  if(s.indexOf('bank')>=0||s.indexOf('bt pay')>=0)return ['Banca','#ffd200'];
+  return [n,'#38bdf8'];
+}
+function num(v){try{var n=parseFloat(v);if(isNaN(n))return v;var s=String(Math.round(n));return s.replace(/\B(?=(\d{3})+(?!\d))/g,' ');}catch(x){return v;}}
+function openN(i){try{var it=N[i];if(!it)return;var nm=app(it.app||'');$('ovt').innerHTML=e(nm[0])+(it.time?' <span style="color:#7fa3c0;font-weight:normal">'+e(it.time)+'</span>':'');var b='';if(it.title)b+='<div style="font-weight:bold;margin-bottom:6px">'+e(it.title)+'</div>';if(it.text)b+='<div>'+e(it.text)+'</div>';if(!b)b+='<div>(fara continut)</div>';$('ovx').innerHTML=b;$('ovl').style.display='block';}catch(e){}}
+function closeN(){try{$('ovl').style.display='none';}catch(e){}}
+
+var staticDone=false;
+function fit(){
+  try{
+    var h=window.innerHeight||document.documentElement.clientHeight||420;
+    var ph=Math.max(200,h-16);
+    var l=$('left'),r=$('right');
+    try{window.scrollTo(0,0);}catch(e){}
+  }catch(e){}
+}
+function carStatic(){
+  if(staticDone)return;
+  var g=window.GetCar;if(!g)return;
+  
+  try{var f=g.FuelType();var t={0:'Benzina',1:'Diesel',2:'GPL',3:'Benzina',4:'Electric',5:'Hibrid'};set('fu',t[f]||f);}catch(x){}
+  staticDone=true;
+}
+function carFast(){
+  var g=window.GetCar;if(!g)return;
+  try{
+    var sp=parseFloat(g.Speed());
+    set('sp',isNaN(sp)?g.Speed():Math.round(sp));
+    var w=Math.round(Math.min(1,Math.max(0,(isNaN(sp)?0:sp)/180))*100);
+    if(C.w!==w){$('gb').style.width=w+'%';C.w=w;}
+  }catch(x){}
+}
+function carSlow(){
+  var g=window.GetCar;if(!g)return;
+  try{set('km',num(g.Mileage()));}catch(x){}
+  try{set('au',num(g.Autonomy())+' km');}catch(x){}
+  try{
+    var p=window.GetCurrentPosition;
+    if(p){
+      var st=clean(p.Street()),tw=clean(p.Town());
+      var addr=(st&&tw)?(st+', '+tw):(st||tw);
+      if(!addr){
+        try{
+          var la=p.Latitude(),lo=p.Longitude();
+          if(la!==undefined&&lo!==undefined&&la!==null&&lo!==null)
+            addr=parseFloat(la).toFixed(4)+', '+parseFloat(lo).toFixed(4);
+        }catch(e){}
+      }
+      set('adr',addr||'--');
+      var al=p.Altitude();
+      set('al',(al===undefined||al===null||al===0)?'--':(Math.round(al)+' m'));
+    }
+  }catch(x){}
+}
+var lastN='';
+var gotApi=false;
+var N=[];
+function offline(){
+  var bn=$('banner');if(bn)bn.style.display='block';
+  var h='<div class=offbox><div class=offt><span class=offdot></span>Telefonul nu este conectat</div>'
+   +'<div class=offs>Porneste tethering-ul Bluetooth si serverul local din aplicatie.<br>Datele masinii raman disponibile.</div></div>';
+  if(h!==lastN){$('n').innerHTML=h;lastN=h;}
+  $('sv').className='pill off';$('sv').innerHTML='offline';var dt=$('dot');if(dt)dt.style.background='#ff6b6b';
+}
+function updatePhone(o){
+  if(!o)return;
+  if(o.battery!==undefined&&o.battery>=0){
+    var f=$('bfill');
+    if(f){f.style.width=Math.max(0,Math.min(100,o.battery))+'%';
+      f.style.background=o.battery>30?'#37d67a':(o.battery>10?'#f5c542':'#ff5c5c');}
+  }
+  var lv=(o.signal===undefined||o.signal<0)?0:o.signal;
+  for(var i=1;i<=4;i++){var b=$('s'+i);if(b)b.className=(i<=lv)?'on':'';}
+}
+function phoneStatus(){
+  var x;try{x=new XMLHttpRequest();}catch(z){return;}
+  try{
+    x.open('GET',B+'/api/status?t='+new Date().getTime(),true);
+    try{x.timeout=3000;}catch(z){}
+    x.onreadystatechange=function(){
+      if(x.readyState!=4||x.status!=200)return;
+      var o;try{o=JSON.parse(x.responseText);}catch(q){return;}
+      if(o.battery>=0){
+        var f=$('bfill');
+        if(f){f.style.width=Math.max(0,Math.min(100,o.battery))+'%';
+          f.style.background=o.battery>30?'#37d67a':(o.battery>10?'#f5c542':'#ff5c5c');}
+      }
+      var lv=(o.signal===undefined||o.signal<0)?0:o.signal;
+      for(var i=1;i<=4;i++){var b=$('s'+i);if(b)b.className=(i<=lv)?'on':'';}
+    };
+    x.send(null);
+  }catch(z){}
+}
+function commands(){
+  var x;try{x=new XMLHttpRequest();}catch(z){return;}
+  try{
+    x.open('GET',B+'/api/commands?t='+new Date().getTime(),true);
+    try{x.timeout=3000;}catch(z){}
+    x.onreadystatechange=function(){
+      if(x.readyState!=4||x.status!=200)return;
+      var a;try{a=JSON.parse(x.responseText);}catch(q){return;}
+      if(!a||!a.length)return;
+      for(var i=0;i<a.length;i++){
+        var c=a[i];
+        var m=$('msg');
+        try{
+          if(!window.JavascriptBinding||!JavascriptBinding.LaunchGuidance){
+            if(m)m.innerHTML='LaunchGuidance lipseste';
+            continue;
+          }
+          JavascriptBinding.LaunchGuidance(parseFloat(c.lat),parseFloat(c.lng));
+          if(m)m.innerHTML='Ghidare pornita catre '+(c.label||c.lat+', '+c.lng);
+          try{var k=new XMLHttpRequest();k.open('GET',B+'/api/ack?id='+c.id,true);k.send(null);}catch(z){}
+          setTimeout(function(){var x=$('msg');if(x)x.innerHTML='';},12000);
+        }catch(z){
+          if(m)m.innerHTML='Eroare ghidare: '+z;
+        }
+      }
+    };
+    x.send(null);
+  }catch(z){}
+}
+function nt(){
+  var x;try{x=new XMLHttpRequest();}catch(z){return;}
+  try{
+    x.open('GET',B+'/api/notifications?t='+new Date().getTime(),true);
+    try{x.timeout=3000;}catch(z){}
+    x.onreadystatechange=function(){
+      if(x.readyState!=4)return;
+      if(x.status!=200){offline();return;}
+      gotApi=true;
+      var bn=$('banner');if(bn)bn.style.display='none';
+      $('sv').className='pill on';$('sv').innerHTML='online';var dt=$('dot');if(dt)dt.style.background='#34d399';
+      var o;
+      try{o=JSON.parse(x.responseText);}catch(q){try{o=eval('('+x.responseText+')');}catch(q2){return;}}
+      if(!o.enabled){var m='<div class=m>Notificarile nu sunt activate pe telefon.</div>';if(m!==lastN){$('n').innerHTML=m;lastN=m;}return;}
+      var a=o.items||[],h='';
+      if(!a.length)h='<div class=m>Nicio notificare.</div>';
+      updatePhone(o);
+      for(var i=0;i<a.length&&i<5;i++){
+        var nm=app(a[i].app||a[i].title||'');if(a[i].color)nm[1]=a[i].color;
+        h+='<div class=it onclick="openN('+i+')" style="border-left-color:'+nm[1]+'">'
+          +'<span class=ico style="background:'+nm[1]+'">'+e((nm[0]||'?').charAt(0).toUpperCase())+'</span>'
+          +'<div class=top>'+e(nm[0])+(a[i].time?'<span class=tm>'+e(a[i].time)+'</span>':'')+'</div>'
+          +'<div class=tx>'+e(a[i].text||'')+'</div></div>';
+      }
+      N=a;
+      if(a.length>5)h+='<div class=m>+ '+(a.length-5)+' notificari</div>';
+      if(h!==lastN){$('n').innerHTML=h;lastN=h;}
+    };
+    x.send(null);
+  }catch(z){offline();}
+}
+try{window.scrollTo(0,0);}catch(e){}carStatic();carFast();carSlow();nt();
+setTimeout(function(){if(!gotApi)offline();},6000);
+try{window.onresize=function(){fit();};}catch(e){}
+var tk=0;
+setInterval(function(){
+  tk++;
+  if(tk%2===0)carFast();
+  if(tk%5===0){carStatic();carSlow();}
+  if(tk%10===0)nt();
+  if(tk%10===3)phoneStatus();
+// Pagina locala intreaba serverul ce versiune are; daca e mai noua, o incarca de pe telefon.
+try{
+  if(location.protocol==='file:'){
+    var chk=new XMLHttpRequest();
+    chk.open('GET',B+'/api/pageinfo?t='+new Date().getTime(),true);
+    try{chk.timeout=1500;}catch(e){}
+    chk.onreadystatechange=function(){
+      if(chk.readyState!=4)return;
+      var o=null;
+      try{o=JSON.parse(chk.responseText);}catch(e){}
+      if(o && o.build && o.build>PB){
+        try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
+      }
+    };
+    chk.send(null);
+  }
+}catch(e){}
+  if(tk%10===6)commands();
+},1000);
+phoneStatus();
+</script>
+</body>
+</html>

@@ -13,10 +13,16 @@ final class Nmea {
 
     static String json(String host, int readMs) {
         long now = System.currentTimeMillis();
-        if (now - cacheTs < 20000) return cache;
+        if (now - cacheTs < 8000) return cache;
 
-        String raw = read(host, 3333, readMs);
+        String raw = read(host, 3333, Math.max(readMs, 2500));
         String out = parse(raw);
+        if (out.contains("\"fix\":false")) {
+            try { Thread.sleep(250); } catch (Exception ignored) { }
+            String raw2 = read(host, 3333, Math.max(readMs, 2500));
+            String out2 = parse(raw2);
+            if (!out2.contains("\"fix\":false")) out = out2;
+        }
         cache = out;
         cacheTs = System.currentTimeMillis();
         return out;

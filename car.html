@@ -67,7 +67,6 @@ html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,
 <body>
 <div id="err" style="display:none;position:absolute;left:64px;top:58px;right:16px;background:#3b1518;color:#ffd7d7;border:1px solid #ff6b6b;padding:8px 10px;font-size:13px;line-height:1.35;z-index:99"></div>
 <div id="dbg" style="display:none;position:absolute;left:0;top:0;right:0;bottom:0;background:#000;color:#9fe;font:11px monospace;padding:8px;overflow:auto;z-index:200"></div>
-<div id="upd" style="display:none;position:absolute;left:56px;right:12px;bottom:10px;background:#123a6b;border:1px solid #2f9be0;color:#e8f2fb;font-size:13px;padding:6px 10px;z-index:150;text-align:center;cursor:pointer" onclick="doUpdate()">Versiune noua disponibila - apasa aici</div>
 <div id="wrap">
   <div id="left" class="card">
     <div class="hd"><span class="dot" id="dot"></span>NOTIFICARI<span class="r" id="ph"><span class="bat"><i id="bfill"></i><em id="bp">--</em></span><span class="sig"><b id="s1"></b><b id="s2"></b><b id="s3"></b><b id="s4"></b></span></span></div>
@@ -193,30 +192,24 @@ function trimList(total){
   }
   if(box.scrollHeight>box.clientHeight)d.style.display='none';
 }
-var UPDURL='';
+var UPDONE=false;
 function checkUpdate(){
+  if(UPDONE)return;
   if(location.protocol!=='file:')return;
   var x;try{x=new XMLHttpRequest();}catch(e){return;}
   try{
     x.open('GET',B+'/api/pageinfo?t='+new Date().getTime(),true);
-    try{x.timeout=1500;}catch(e){}
+    try{x.timeout=2000;}catch(e){}
     x.onreadystatechange=function(){
       if(x.readyState!=4||x.status!=200)return;
       var o;try{o=JSON.parse(x.responseText);}catch(e){return;}
       if(o&&o.build&&o.build>PB){
-        UPDURL=B+(o.url||'/dashboard.html');
-        var d=document.getElementById('upd');
-        if(d){d.innerHTML='Versiune noua (build '+o.build+') - apasa aici';d.style.display='block';}
+        UPDONE=true;
+        try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
       }
     };
     x.send(null);
   }catch(e){}
-}
-function doUpdate(){
-  if(!UPDURL)return;
-  var d=document.getElementById('upd');
-  if(d)d.innerHTML='Se incarca versiunea noua...';
-  try{location.replace(UPDURL);}catch(e){}
 }
 function fitPage(){
   var wr=$('wrap');if(!wr)return;
@@ -237,6 +230,23 @@ function fitPage(){
     wr.style.height=(H-TOPP-BOTP)+'px';
   }
   fitBody();
+}
+var lastPosRep='';
+function reportPos(){
+  try{
+    if(!window.GetCurrentPosition)return;
+    var p=GetCurrentPosition();
+    if(!p)return;
+    function v(k){try{return (typeof p[k]==="function")?p[k]():p[k];}catch(e){return "ERR";}}
+    var s="pos Street="+v("Street")+" Town="+v("Town")+" Country="+v("Country")
+        +" Alt="+v("Altitude")+" Lat="+v("Latitude")+" Lon="+v("Longitude");
+    try{if(window.GetCar){s+=" fuel="+GetCar().FuelType();}}catch(e){}
+    if(s===lastPosRep)return;
+    lastPosRep=s;
+    var x=new XMLHttpRequest();
+    x.open('GET',B+'/api/report?msg='+encodeURIComponent(s),true);
+    x.send(null);
+  }catch(e){}
 }
 function place(la,lo){
   try{
@@ -296,7 +306,7 @@ function carStatic(){
   if(staticDone)return;
   var g=window.GetCar;if(!g)return;
   
-  try{var f=g.FuelType();var t={0:'Benzina',1:'Diesel',2:'GPL',3:'Benzina',4:'Electric',5:'Hibrid'};set('fu',t[f]||f);}catch(x){}
+  try{var f=g.FuelType();var t={0:'Diesel',1:'Benzina',2:'GPL',3:'Diesel',4:'Electric',5:'Hibrid'};set('fu',t[f]||f);}catch(x){}
   staticDone=true;
 }
 function carFast(){
@@ -463,8 +473,8 @@ function nt(){
   }catch(z){offline();}
 }
 try{fitPage();setTimeout(fitPage,150);setTimeout(fitPage,700);setTimeout(fitPage,2200);window.scrollTo(0,0);}catch(e){}carStatic();carFast();carSlow();nt();
-setTimeout(checkUpdate,3000);
-setInterval(checkUpdate,60000);
+setTimeout(reportPos,4000);
+setInterval(reportPos,30000);
 setInterval(function(){try{if(gotApi)return;if((new Date()).getTime()-apiWatch>5000)offline();}catch(e){}} ,2000);
 setTimeout(function(){if(!gotApi)offline();},6000);
 try{window.onresize=function(){fitPage();};}catch(e){}

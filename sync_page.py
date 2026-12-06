@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(r"C:\Users\user\smeg")
 SRC = ROOT / "car.html"
 STICK = ROOT / "our.html"
+STICK_DIR = ROOT / "STICK" / "our.html"
 APP = ROOT / "smeg_probe/app/src/main/assets/portal/dashboard.html"
 BRIDGE = ROOT / "smeg_probe/bridge/src/main/assets/portal/dashboard.html"
 PORTAL_SERVER = ROOT / "smeg_probe/bridge/src/main/java/ro/smegbridge/PortalServer.java"
@@ -52,6 +53,7 @@ def main() -> int:
     base = SRC.read_text(encoding="utf-8")
     targets = {
         STICK: render_stick(base),
+        STICK_DIR: render_stick(base),
         APP: render_served(base),
         BRIDGE: render_served(base),
     }

@@ -110,6 +110,9 @@ Trademarks and product names belong to their respective owners.
 
 ## Disclaimer
 
+See also **[LEGAL.md](LEGAL.md)** — intended use, interoperability, prohibited uses, GDPR and takedown contact.
+
+
 **Proof of concept, for personal and educational use.** This project is unofficial and **is not affiliated with, endorsed or sponsored by** Peugeot, PSA, Stellantis or any automotive equipment manufacturer.
 
 - any change made to the head unit (settings, files, configuration, firmware) is done **at your own risk**;

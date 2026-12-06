@@ -16,7 +16,7 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 64;
+    static final int PAGE_BUILD = 65;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -115,6 +115,8 @@ final class PortalServer {
             }
 
             String body;
+            byte[] raw = null;
+            String cache = "no-store, no-cache, must-revalidate";
             String type = "application/json; charset=utf-8";
             int code = 200;
             if (path.equals("/api/notifications")) {
@@ -123,6 +125,14 @@ final class PortalServer {
                 if (nj.endsWith("}") && sj.startsWith("{"))
                     body = nj.substring(0, nj.length() - 1) + "," + sj.substring(1);
                 else body = nj;
+            }
+            else if (path.equals("/api/icon")) {
+                String pk = query.startsWith("p=") ? query.substring(2) : "";
+                try { pk = java.net.URLDecoder.decode(pk, "UTF-8"); } catch (Exception ignored) { }
+                byte[] ic = pk.matches("[A-Za-z0-9._]{1,120}") ? AppIcon.png(ctx, pk) : null;
+                if (ic != null && ic.length > 0) {
+                    raw = ic; body = ""; type = "image/png"; cache = "max-age=86400";
+                } else { code = 404; body = "no icon"; type = "text/plain; charset=utf-8"; }
             }
             else if (path.equals("/api/status")) body = statusJson();
             else if (path.equals("/api/commands")) body = commandsJson();
@@ -243,16 +253,15 @@ final class PortalServer {
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
             else { code = 404; body = "not found"; type = "text/plain; charset=utf-8"; }
 
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = raw != null ? raw : body.getBytes(StandardCharsets.UTF_8);
             OutputStream out = sock.getOutputStream();
             String status = code == 200 ? "OK" : code == 204 ? "No Content" : "Not Found";
             out.write(("HTTP/1.1 " + code + " " + status + "\r\n"
                     + "Content-Type: " + type + "\r\n"
                     + "Content-Length: " + bytes.length + "\r\n"
                     + "Access-Control-Allow-Origin: *\r\n"
-                    + "Cache-Control: no-store, no-cache, must-revalidate\r\n"
-                    + "Pragma: no-cache\r\n"
-                    + "Expires: 0\r\n"
+                    + "Cache-Control: " + cache + "\r\n"
+                    + (raw != null ? "" : "Pragma: no-cache\r\nExpires: 0\r\n")
                     + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             out.write(bytes);
             out.flush();

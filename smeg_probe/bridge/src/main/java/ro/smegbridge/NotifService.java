@@ -16,7 +16,7 @@ import java.util.Locale;
 
 /** Notificarile telefonului, expuse prin API. */
 public class NotifService extends NotificationListenerService {
-    static final class Item { String key = "", app = "", title = "", text = "", time = "", color = ""; }
+    static final class Item { String key = "", pkg = "", app = "", title = "", text = "", time = "", color = ""; }
 
     private static final Object LOCK = new Object();
     private static final List<Item> ITEMS = new ArrayList<>();
@@ -66,12 +66,14 @@ public class NotifService extends NotificationListenerService {
             Item it = new Item();
             try { it.key = sbn.getKey(); } catch (Exception ignored) { }
             it.app = appName(pkg);
+            it.pkg = pkg;
             it.title = title;
             it.text = text;
             it.time = new SimpleDateFormat("HH:mm", Locale.US).format(new Date(sbn.getPostTime()));
             int c = 0;
             try { c = n.color; } catch (Exception ignored) { }
             it.color = (c != 0 && (c & 0xFFFFFF) != 0) ? String.format("#%06x", c & 0xFFFFFF) : "";
+            if (it.color.isEmpty()) it.color = AppIcon.color(getApplicationContext(), pkg);
             synchronized (LOCK) {
                 for (int i = 0; i < ITEMS.size(); i++) {
                     Item x = ITEMS.get(i);
@@ -105,6 +107,7 @@ public class NotifService extends NotificationListenerService {
                 for (Item it : ITEMS) {
                     JSONObject j = new JSONObject();
                     j.put("app", it.app);
+                    j.put("pkg", it.pkg);
                     j.put("title", it.title);
                     j.put("text", it.text);
                     j.put("time", it.time);

@@ -43,7 +43,7 @@ final class Nmea {
                     int n = in.read(buf);
                     if (n > 0) sb.append(new String(buf, 0, n, "ISO-8859-1"));
                 } catch (SocketTimeoutException te) {
-                    if (sb.length() > 0) break;
+                    if (hasGga(sb)) break;
                 }
             }
         } catch (Exception ignored) {
@@ -51,6 +51,12 @@ final class Nmea {
             try { s.close(); } catch (Exception ignored) { }
         }
         return sb.toString();
+    }
+
+    /** true cand avem o propozitie $..GGA completa (terminata cu newline). */
+    private static boolean hasGga(StringBuilder sb) {
+        int i = sb.indexOf("GGA,");
+        return i >= 0 && sb.indexOf("\n", i) > 0;
     }
 
     private static String parse(String raw) {

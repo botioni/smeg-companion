@@ -58,7 +58,7 @@ html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,
 .pill{line-height:14px;float:right;margin-top:2px;font-size:10.5px;padding:2px 9px;min-width:44px;text-align:center;background:#15324b;color:#8cc6f0;font-weight:bold;letter-spacing:0;-webkit-border-radius:8px;border-radius:8px}
 .on{background:#0f3b2a;color:#34d399}
 .off{background:#3b1518;color:#ff8a8a}
-.tbl{width:100%;border-collapse:collapse;table-layout:fixed}.tbl td{padding:9px 8px;border-top:1px solid #16324a;font-size:16px}.tbl td.k{color:#8cc6f0;width:46%}.tbl td.v{text-align:right;font-weight:bold;overflow:hidden;white-space:nowrap;color:#ffffff}.m{color:#7fa3c0;font-size:13.5px;padding:6px}
+.tbl{width:100%;border-collapse:collapse;table-layout:fixed}.tbl td{padding:6px 8px;border-top:1px solid #16324a;font-size:16px}.tbl td.k{color:#8cc6f0;width:46%}.tbl td.v{text-align:right;font-weight:bold;overflow:hidden;white-space:nowrap;color:#ffffff}.m{color:#7fa3c0;font-size:13.5px;padding:6px}
 .msg{font-size:11px;color:#37d67a;padding:6px 10px;min-height:12px}
 #n{overflow:hidden;padding-right:2px;height:100%}
 .offbox{text-align:center;padding:60px 14px 0 14px}
@@ -73,6 +73,11 @@ html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,
 .i-al{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M1 17l6-10 4 6 2-3 6 7z' fill='%238cc6f0'/%3E%3Ccircle cx='15' cy='4' r='2' fill='%2334d399'/%3E%3C/svg%3E")}
 .i-tc{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M10 2c3 4 5.5 6.6 5.5 9.6a5.5 5.5 0 0 1-11 0C4.5 8.6 7 6 10 2z' fill='none' stroke='%238cc6f0' stroke-width='2'/%3E%3Cpath d='M7.5 12a2.6 2.6 0 0 0 2.5 2.4' fill='none' stroke='%2334d399' stroke-width='1.6'/%3E%3C/svg%3E")}
 .i-bell{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M10 2a5 5 0 0 0-5 5v4l-2 3h14l-2-3V7a5 5 0 0 0-5-5z' fill='%238cc6f0'/%3E%3Ccircle cx='10' cy='17' r='2' fill='%2334d399'/%3E%3C/svg%3E")}
+.tr{width:100%;table-layout:fixed;border-collapse:collapse}.tr td{text-align:center;padding:2px 2px 4px 2px;overflow:hidden;white-space:nowrap}.tr .l{font-size:10.5px;color:#8cc6f0;letter-spacing:0}.tr .n{font-size:17px;font-weight:bold;color:#ffffff;margin-top:1px}
+.i-tp{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Ccircle cx='5' cy='15' r='2.6' fill='none' stroke='%238cc6f0' stroke-width='2'/%3E%3Ccircle cx='15' cy='5' r='2.6' fill='%2334d399'/%3E%3Cpath d='M7.4 14c5 0 1-8 5-8' fill='none' stroke='%238cc6f0' stroke-width='2' stroke-dasharray='2 2'/%3E%3C/svg%3E")}
+.tl{text-align:center;padding:3px 0 1px 0;border-top:1px solid #16324a}
+.tb{display:inline-block;width:26px;height:17px;line-height:17px;text-align:center;border:1px solid #2a5a82;color:#8cc6f0;font-size:13px;font-weight:bold;margin-left:5px;vertical-align:middle;-webkit-border-radius:6px;border-radius:6px}
+.tb.sel{background:#34d399;border-color:#34d399;color:#04121e}
 </style>
 </head>
 <body>
@@ -97,8 +102,13 @@ html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,
       <tr><td class="k"><i class="ic i-au"></i>Autonomie</td><td class="v" id="au">--</td></tr>
       <tr><td class="k"><i class="ic i-fu"></i>Combustibil</td><td class="v" id="fu">--</td></tr>
       <tr><td class="k"><i class="ic i-al"></i>Altitudine</td><td class="v" id="al">--</td></tr>
-      <tr><td class="k"><i class="ic i-tc"></i>Consum</td><td class="v" id="tc">--</td></tr>
     </table>
+    <div class="tl" onclick="tripToggle()"><i class="ic i-tp" style="margin-right:4px"></i><span class="tb sel" id="tb1">1</span><span class="tb" id="tb2">2</span></div>
+    <table class="tr" onclick="tripToggle()" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      <td><div class="l">PARCURS</div><div class="n" id="t1m">--</div></td>
+      <td><div class="l">VITEZA MEDIE</div><div class="n" id="t1a">--</div></td>
+      <td><div class="l">CONSUM</div><div class="n" id="t1c">--</div></td>
+    </tr></table>
     <div id="msg" class="msg"></div>
   </div>
   <div class="clear"></div>
@@ -138,6 +148,8 @@ function pj(t){
   return (new Function('return ('+t+')'))();
 }
 function nop(){}
+var TRIP=1;
+function tripToggle(){TRIP=(TRIP===1)?2:1;var a=$('tb1'),b=$('tb2');if(a)a.className=(TRIP===1)?'tb sel':'tb';if(b)b.className=(TRIP===2)?'tb sel':'tb';C.t1m='';C.t1a='';C.t1c='';try{carSlow();}catch(z){}}
 function rgb(c){var m=/^#?([0-9a-fA-F]{6})$/.exec(c||'');if(!m)return null;var n=parseInt(m[1],16);return [(n>>16)&255,(n>>8)&255,n&255];}
 function hx(v){v=Math.round(v);if(v<0)v=0;if(v>255)v=255;var h=v.toString(16);return h.length<2?'0'+h:h;}
 function mix(c,d,a){var x=rgb(c),y=rgb(d);if(!x||!y)return d;return '#'+hx(y[0]+(x[0]-y[0])*a)+hx(y[1]+(x[1]-y[1])*a)+hx(y[2]+(x[2]-y[2])*a);}
@@ -378,7 +390,13 @@ function carSlow(){
   var g=ob('GetCar');if(!g)return;
   try{set('km',num(g.Mileage()));}catch(x){}
   try{set('au',num(g.Autonomy())+' km');}catch(x){}
-  try{var t1=ob('GetCarTrip1');if(t1){var cs=parseFloat(t1.Consumption());set('tc',(isNaN(cs)||cs<=0)?'--':(cs.toFixed(1)+' l/100'));}}catch(x){}
+  try{var t1=ob('GetCarTrip'+TRIP);if(t1){
+    var mm=parseFloat(t1.Mileage()),av=parseFloat(t1.AverageSpeed()),cs=parseFloat(t1.Consumption()),un='l/100';
+    try{var gu=ob('GetUnits');if(gu){var uc=clean(gu.Consumption());if(uc)un=uc;}}catch(z){}
+    set('t1m',isNaN(mm)?'--':(Math.round(mm*10)/10+' km'));
+    set('t1a',(isNaN(av)||av<=0)?'--':(Math.round(av)+' km/h'));
+    set('t1c',(isNaN(cs)||cs<=0)?'--':(cs.toFixed(1)+' '+un));
+  }}catch(x){}
   try{
     var p=ob('GetCurrentPosition');
     if(p){

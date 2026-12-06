@@ -6,8 +6,8 @@ android {
         applicationId 'ro.smegprobe'
         minSdk 26
         targetSdk 34
-        versionCode 197
-        versionName '10.75-full'
+        versionCode 198
+        versionName '10.76-full'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

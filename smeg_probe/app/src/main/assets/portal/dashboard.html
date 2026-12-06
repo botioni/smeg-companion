@@ -107,14 +107,33 @@ var mb=location.search.match(/[?&]bottom=(\d+)/);if(mb)BOTP=parseInt(mb[1],10);
 var mr=location.search.match(/[?&]right=(\d+)/);if(mr)RIGHTP=parseInt(mr[1],10);}catch(e){}
 var NOAPI=false;
 try{if(location.protocol!=='file:'){
-  var vx=new XMLHttpRequest();
+  var vx=mkXHR();
   vx.open('GET',B+'/api/viewport?w='+window.innerWidth+'&h='+window.innerHeight
     +'&sw='+(screen.width||0)+'&sh='+(screen.height||0)
     +'&ua='+encodeURIComponent(navigator.userAgent||''),true);
   vx.send(null);
 }}catch(e){}
 function $(i){return document.getElementById(i);}
-function clean(v){if(v===undefined||v===null)return '';var t=String(v).trim();if(t===''||t==='0'||t.toLowerCase()==='none'||t.toLowerCase()==='null')return '';return t;}
+function mkXHR(){
+  if(window.XMLHttpRequest){return new XMLHttpRequest();}
+  try{return new ActiveXObject('Microsoft.XMLHTTP');}catch(z){}
+  try{return new ActiveXObject('Msxml2.XMLHTTP');}catch(z){}
+  return null;
+}
+function pj(t){
+  if(window.JSON&&JSON.parse)return JSON.parse(t);
+  if(!/^[\s\[\{]/.test(t))throw 1;
+  return (new Function('return ('+t+')'))();
+}
+function nop(){}
+var BZ={};
+function gate(k){var t=(new Date()).getTime();if(BZ[k]&&t-BZ[k]<6000)return false;BZ[k]=t;return true;}
+function kids(box,cls){
+  var r=[],all=box.getElementsByTagName('*'),i,c;
+  for(i=0;i<all.length;i++){c=all[i].className;if(c&&(' '+c+' ').indexOf(' '+cls+' ')>=0)r.push(all[i]);}
+  return r;
+}
+function clean(v){if(v===undefined||v===null)return '';var t=String(v).replace(/^\s+|\s+$/g,'');if(t===''||t==='0'||t.toLowerCase()==='none'||t.toLowerCase()==='null')return '';return t;}
 function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 var C={};
 function set(id,v){v=String(v);if(C[id]!==v){var el=$(id);if(el)el.innerHTML=v;C[id]=v;}}
@@ -163,8 +182,8 @@ function fit(){
   }catch(e){}
 }
 function fitBody(){
-  var bd=document.querySelector('#left .bd');
-  var hd=document.querySelector('#left .hd');
+  var bd=kids($('left'),'bd')[0];
+  var hd=kids($('left'),'hd')[0];
   if(!bd)return;
   var H=window.innerHeight||document.documentElement.clientHeight||480;
   var h=H-TOPP-BOTP-((hd&&hd.offsetHeight)||32)-8;
@@ -176,16 +195,16 @@ function fitBody(){
 function trimList(total){
   var box=$('n');if(!box)return;
   if(window.LASTH)box.innerHTML=LASTH;
-  var its=box.getElementsByClassName('it');
+  var its=kids(box,'it');
   if(its.length<=total && box.scrollHeight<=box.clientHeight)return;
   var d=document.createElement('div');
   d.className='m more';
   box.appendChild(d);
-  function shown(){return box.getElementsByClassName('it').length;}
+  function shown(){return kids(box,'it').length;}
   function upd(){d.innerHTML='+ '+(total-shown())+' notificari';}
   upd();
   for(var k=0;k<60&&box.scrollHeight>box.clientHeight;k++){
-    var cur=box.getElementsByClassName('it');
+    var cur=kids(box,'it');
     if(cur.length<=1)break;
     box.removeChild(cur[cur.length-1]);
     upd();
@@ -196,13 +215,13 @@ var UPDONE=false;
 function checkUpdate(){
   if(UPDONE)return;
   if(location.protocol!=='file:')return;
-  var x;try{x=new XMLHttpRequest();}catch(e){return;}
+  var x;try{x=mkXHR();}catch(e){return;}
   try{
     x.open('GET',B+'/api/pageinfo?t='+new Date().getTime(),true);
     try{x.timeout=2000;}catch(e){}
     x.onreadystatechange=function(){
       if(x.readyState!=4||x.status!=200)return;
-      var o;try{o=JSON.parse(x.responseText);}catch(e){return;}
+      var o;try{o=pj(x.responseText);}catch(e){return;}
       if(o&&o.build&&o.build>PB){
         UPDONE=true;
         try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
@@ -243,19 +262,20 @@ function reportPos(){
     try{if(window.GetCar){s+=" fuel="+GetCar().FuelType();}}catch(e){}
     if(s===lastPosRep)return;
     lastPosRep=s;
-    var x=new XMLHttpRequest();
+    var x=mkXHR();
     x.open('GET',B+'/api/report?msg='+encodeURIComponent(s),true);
     x.send(null);
   }catch(e){}
 }
 function place(la,lo){
+  if(!gate('pl'))return;
   try{
-    var x=new XMLHttpRequest();
+    var x=mkXHR();
     x.open('GET',B+'/api/place?lat='+la+'&lon='+lo+'&t='+new Date().getTime(),true);
     try{x.timeout=8000;}catch(e){}
     x.onreadystatechange=function(){
-      if(x.readyState!=4||x.status!=200)return;
-      var o;try{o=JSON.parse(x.responseText);}catch(e){return;}
+      if(x.readyState!=4)return;BZ.pl=0;x.onreadystatechange=nop;if(x.status!=200)return;
+      var o;try{o=pj(x.responseText);}catch(e){return;}
       if(o&&o.ok&&o.text){var a=$('adr');if(a)a.innerHTML=o.text;}
     };
     x.send(null);
@@ -263,13 +283,14 @@ function place(la,lo){
 }
 function nmea(){
   if(NOAPI)return;
-  var x;try{x=new XMLHttpRequest();}catch(e){return;}
+  if(!gate('nm'))return;
+  var x;try{x=mkXHR();}catch(e){return;}
   try{
     x.open('GET',B+'/api/nmea?t='+new Date().getTime(),true);
     try{x.timeout=4000;}catch(e){}
     x.onreadystatechange=function(){
-      if(x.readyState!=4||x.status!=200)return;
-      var o;try{o=JSON.parse(x.responseText);}catch(e){return;}
+      if(x.readyState!=4)return;BZ.nm=0;x.onreadystatechange=nop;if(x.status!=200)return;
+      var o;try{o=pj(x.responseText);}catch(e){return;}
       if(!o||!o.fix)return;
       var al=$('al');
       if(al&&o.alt!==null&&o.alt!==undefined)al.innerHTML=Math.round(o.alt)+' m';
@@ -373,15 +394,16 @@ function updatePhone(o){
 function phoneStatus(){
   if(NOAPI)return;
   if(skipNet())return;
-  var x;try{x=new XMLHttpRequest();}catch(z){return;}
+  if(!gate('st'))return;
+  var x;try{x=mkXHR();}catch(z){return;}
   try{
     x.open('GET',B+'/api/status?t='+new Date().getTime(),true);
     try{x.timeout=3000;}catch(z){}
     x.onreadystatechange=function(){
-      if(x.readyState!=4)return;
+      if(x.readyState!=4)return;BZ.st=0;x.onreadystatechange=nop;
       if(x.status!=200){netFail();return;}
       netOk();
-      var o;try{o=JSON.parse(x.responseText);}catch(q){return;}
+      var o;try{o=pj(x.responseText);}catch(q){return;}
       if(o.battery>=0){
         var f=$('bfill');
         if(f){f.style.width=Math.max(0,Math.min(100,o.battery))+'%';
@@ -396,7 +418,7 @@ function phoneStatus(){
 }
 function report(msg){
   try{
-    var x=new XMLHttpRequest();
+    var x=mkXHR();
     x.open('GET',B+'/api/report?msg='+encodeURIComponent(msg),true);
     x.send(null);
   }catch(e){}
@@ -404,13 +426,14 @@ function report(msg){
 function commands(){
   if(NOAPI)return;
   if(skipNet())return;
-  var x;try{x=new XMLHttpRequest();}catch(z){return;}
+  if(!gate('cm'))return;
+  var x;try{x=mkXHR();}catch(z){return;}
   try{
     x.open('GET',B+'/api/commands?t='+new Date().getTime(),true);
     try{x.timeout=3000;}catch(z){}
     x.onreadystatechange=function(){
-      if(x.readyState!=4||x.status!=200)return;
-      var a;try{a=JSON.parse(x.responseText);}catch(q){return;}
+      if(x.readyState!=4)return;BZ.cm=0;x.onreadystatechange=nop;if(x.status!=200)return;
+      var a;try{a=pj(x.responseText);}catch(q){return;}
       if(!a||!a.length)return;
       for(var i=0;i<a.length;i++){
         var c=a[i];
@@ -430,7 +453,7 @@ function commands(){
           JavascriptBinding.LaunchGuidance(parseFloat(c.lat),parseFloat(c.lng));
           if(m)m.innerHTML='Ghidare pornita catre '+(c.label||c.lat+', '+c.lng);
           report('ok '+c.lat+','+c.lng+' '+(c.label||''));
-          try{var k=new XMLHttpRequest();k.open('GET',B+'/api/ack?id='+c.id,true);k.send(null);}catch(z){}
+          try{var k=mkXHR();k.open('GET',B+'/api/ack?id='+c.id,true);k.send(null);}catch(z){}
           setTimeout(function(){var x=$('msg');if(x)x.innerHTML='';},12000);
         }catch(z){
           if(m)m.innerHTML='Eroare ghidare: '+z;
@@ -444,17 +467,18 @@ function commands(){
 function nt(){
   if(NOAPI){if(lastN!=='local'){lastN='local';document.getElementById('n').innerHTML='<div class="m">Mod local - notificarile necesita telefonul.</div>';}return;}
   if(skipNet())return;
-  var x;try{x=new XMLHttpRequest();}catch(z){return;}
+  if(!gate('nt'))return;
+  var x;try{x=mkXHR();}catch(z){return;}
   try{
     x.open('GET',B+'/api/notifications?t='+new Date().getTime(),true);
     try{x.timeout=3000;}catch(z){}
     x.onreadystatechange=function(){
-      if(x.readyState!=4)return;
+      if(x.readyState!=4)return;BZ.nt=0;x.onreadystatechange=nop;
       if(x.status!=200){netFail();offline();return;}
       gotApi=true;netOk();apiWatch=(new Date()).getTime();
       $('sv').className='pill on';$('sv').innerHTML='online';var dt=$('dot');if(dt)dt.style.background='#34d399';
       var o;
-      try{o=JSON.parse(x.responseText);}catch(q){try{o=eval('('+x.responseText+')');}catch(q2){return;}}
+      try{o=pj(x.responseText);}catch(q){return;}
       if(!o.enabled){var m='<div class=m>Notificarile nu sunt activate pe telefon.</div>';if(m!==lastN){$('n').innerHTML=m;lastN=m;}return;}
       var a=o.items||[],h='';
       if(!a.length)h='<div class=m>Nicio notificare.</div>';
@@ -474,14 +498,14 @@ function nt(){
 }
 try{fitPage();setTimeout(fitPage,150);setTimeout(fitPage,700);setTimeout(fitPage,2200);window.scrollTo(0,0);}catch(e){}carStatic();carFast();carSlow();nt();
 setTimeout(reportPos,4000);
-setInterval(reportPos,30000);
-setInterval(function(){try{if(gotApi)return;if((new Date()).getTime()-apiWatch>5000)offline();}catch(e){}} ,2000);
 setTimeout(function(){if(!gotApi)offline();},6000);
 try{window.onresize=function(){fitPage();};}catch(e){}
 var tk=0;
 setInterval(function(){
   tk++;
   if(tk%2===0)carFast();
+  if(tk%2===1&&!gotApi){try{if((new Date()).getTime()-apiWatch>5000)offline();}catch(e){}}
+  if(tk%30===4)reportPos();
   if(tk%5===0){carStatic();carSlow();}
   if(tk%15===0)nt();
   if(tk%20===3)phoneStatus();
@@ -489,13 +513,13 @@ setInterval(function(){
 // Pagina locala intreaba serverul ce versiune are; daca e mai noua, o incarca de pe telefon.
 try{
   if(location.protocol==='file:' && tk%30===0 && /[?&]live=1/.test(location.search)){
-    var chk=new XMLHttpRequest();
+    var chk=mkXHR();
     chk.open('GET',B+'/api/pageinfo?t='+new Date().getTime(),true);
     try{chk.timeout=1500;}catch(e){}
     chk.onreadystatechange=function(){
       if(chk.readyState!=4)return;
       var o=null;
-      try{o=JSON.parse(chk.responseText);}catch(e){}
+      try{o=pj(chk.responseText);}catch(e){}
       if(o && o.build && o.build>PB){
         try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
       }

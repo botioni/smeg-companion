@@ -97,3 +97,16 @@ Rezultate: `app/build/outputs/apk/debug/app-debug.apk`, `bridge/build/outputs/ap
 ## Notă
 
 Repository-ul **nu conține firmware, hărți sau binare** ale unității (sute de MB / GB). Tot ce ține de reverse engineering (proiecte Ghidra, ieșiri de analiză) rămâne local.
+
+---
+
+## Disclaimer
+
+**Proof of concept, pentru uz personal si educational.** Proiectul este neoficial si **nu este afiliat, aprobat sau sponsorizat** de Peugeot, PSA, Stellantis sau vreun producator de echipamente auto.
+
+- orice modificare facuta asupra unitatii (setari, fisiere, configuratie, firmware) se face **pe propriul risc**;
+- poate duce la **blocarea unitatii (brick)**, pierderea garantiei, comportament neasteptat sau pierderea de date;
+- codul este oferit **„ca atare"**, fara garantii de niciun fel, explicite sau implicite;
+- autorii **nu isi asuma nicio raspundere** pentru daune directe sau indirecte rezultate din folosire;
+- foloseste doar pe dispozitive pe care le detii; respecta legislatia locala si regulile de siguranta rutiera — **nu interactiona cu aplicatia in timpul mersului**;
+- datele afisate (notificari, GPS, VIN, configuratie) raman pe dispozitivele tale; nu sunt trimise nicaieri in afara retelei locale, cu exceptia geocodarii (Nominatim/OSM), care este opzionala.

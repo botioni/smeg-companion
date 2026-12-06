@@ -43,3 +43,7 @@ bat_zoom.png
 SmegProbe-*.apk
 SmegBridge-*.apk
 db/
+# builder de harti / licente - NU se publica
+smegmap_pkg/
+smegmap_main.py
+SMEGMapBuilder.spec

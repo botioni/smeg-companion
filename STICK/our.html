@@ -11,8 +11,8 @@
 html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,Helvetica,sans-serif;width:100%;height:100%;overflow:hidden}
 #wrap{position:absolute;left:56px;right:10px;top:62px;bottom:16px;width:auto;height:auto;padding:0}
 .card{background:#0d1f30;border:1px solid #1b3a55;overflow:hidden;-webkit-border-radius:12px;border-radius:12px}
-#left{position:absolute;left:0;top:0;bottom:0;width:60%}
-#right{position:absolute;right:0;top:0;bottom:0;width:39.5%}
+#left{position:absolute;left:0;top:0;bottom:0;width:57.8%}
+#right{position:absolute;right:0;top:0;bottom:0;width:41%}
 .hd{height:22px;line-height:22px;overflow:hidden;padding:8px 12px;border-bottom:1px solid #1b3a55;font-size:14px;font-weight:bold;color:#8cc6f0;letter-spacing:1px}
 .hd .dot{display:inline-block;width:8px;height:8px;background:#34d399;-webkit-border-radius:4px;border-radius:4px;margin-right:6px}
 .hd .r{height:22px;line-height:22px;margin-top:4px;float:right;letter-spacing:0;font-weight:normal;color:#7fa3c0;font-size:11px}
@@ -61,10 +61,12 @@ html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,
 .tbl{width:100%;border-collapse:collapse;table-layout:fixed}.tbl td{padding:6px 8px;border-top:1px solid #16324a;font-size:16px}.tbl td.k{color:#8cc6f0;width:46%}.tbl td.v{text-align:right;font-weight:bold;overflow:hidden;white-space:nowrap;color:#ffffff}.m{color:#7fa3c0;font-size:13.5px;padding:6px}
 .msg{font-size:11px;color:#37d67a;padding:6px 10px;min-height:12px}
 #n{overflow:hidden;padding-right:2px;height:100%}
-.offbox{text-align:center;padding:60px 14px 0 14px}
-.offt{font-size:15px;font-weight:bold;color:#ff9a9a}
-.offs{font-size:12px;color:#8fb0c9;margin-top:8px;line-height:1.4}
-.offdot{display:inline-block;width:10px;height:10px;background:#ff6b6b;-webkit-border-radius:5px;border-radius:5px;margin-right:7px}
+.offw{width:100%;height:100%;border-collapse:collapse}
+.offw td{vertical-align:middle;text-align:center;padding-bottom:64px}
+.offi{width:72px;height:72px;margin:0 auto 10px auto;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Crect x='22' y='8' width='28' height='52' rx='5' fill='none' stroke='%238fb0c9' stroke-width='3'/%3E%3Cpath d='M32 52h8' stroke='%238fb0c9' stroke-width='3'/%3E%3Cpath d='M12 14L60 62' stroke='%23ff6b6b' stroke-width='5'/%3E%3C/svg%3E") no-repeat center}
+.offt{font-size:24px;font-weight:bold;color:#ff9a9a}
+.offs{font-size:16px;color:#a9c4dc;margin-top:10px;line-height:1.45;padding:0 18px}
+.offd{display:inline-block;width:12px;height:12px;background:#ff6b6b;-webkit-border-radius:6px;border-radius:6px;margin-right:9px;vertical-align:middle}
 .clear{clear:both}
 .ic{display:inline-block;width:20px;height:20px;margin-right:9px;vertical-align:middle;background-repeat:no-repeat;background-position:center}
 .i-km{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M3 15a8 8 0 1 1 14 0' fill='none' stroke='%238cc6f0' stroke-width='2'/%3E%3Cpath d='M10 14l4-5' stroke='%2334d399' stroke-width='2'/%3E%3Ccircle cx='10' cy='14' r='1.7' fill='%238cc6f0'/%3E%3C/svg%3E")}
@@ -121,7 +123,7 @@ var TOPP=62;
 var LEFTP=56;
 var BOTP=16;
 var RIGHTP=10;
-var PB=68;
+var PB=69;
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm)B=decodeURIComponent(qm[1]);
 var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);
 var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);
@@ -429,8 +431,8 @@ var apiWatch=(new Date()).getTime();
 var gotApi=false;
 var N=[];
 function offline(){
-  var h='<div class=offbox><div class=offt><span class=offdot></span>Telefonul nu este conectat</div>'
-   +'<div class=offs>Porneste tethering-ul Bluetooth si serverul local din aplicatie.<br>Datele masinii raman disponibile.</div></div>';
+  var h='<table class=offw><tr><td><div class=offi></div><div class=offt><span class=offd></span>Telefonul nu este conectat</div>'
+   +'<div class=offs>Porneste tethering-ul Bluetooth<br>si serverul local din aplicatie.<br>Datele masinii raman disponibile.</div></td></tr></table>';
   if(h!==lastN){$('n').innerHTML=h;lastN=h;}
   $('sv').className='pill off';$('sv').innerHTML='offline';var dt=$('dot');if(dt)dt.style.background='#ff6b6b';
 }

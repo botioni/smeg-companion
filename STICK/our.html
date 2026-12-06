@@ -238,6 +238,19 @@ function fitPage(){
   }
   fitBody();
 }
+function place(la,lo){
+  try{
+    var x=new XMLHttpRequest();
+    x.open('GET',B+'/api/place?lat='+la+'&lon='+lo+'&t='+new Date().getTime(),true);
+    try{x.timeout=8000;}catch(e){}
+    x.onreadystatechange=function(){
+      if(x.readyState!=4||x.status!=200)return;
+      var o;try{o=JSON.parse(x.responseText);}catch(e){return;}
+      if(o&&o.ok&&o.text){var a=$('adr');if(a)a.innerHTML=o.text;}
+    };
+    x.send(null);
+  }catch(e){}
+}
 function nmea(){
   if(NOAPI)return;
   var x;try{x=new XMLHttpRequest();}catch(e){return;}
@@ -252,8 +265,10 @@ function nmea(){
       if(al&&o.alt!==null&&o.alt!==undefined)al.innerHTML=Math.round(o.alt)+' m';
       var adr=$('adr');
       if(adr){var a=(adr.innerHTML||'').replace(/\s/g,'');
-        if(a===''||a==='--'||a.toLowerCase()==='none')
-          adr.innerHTML=parseFloat(o.lat).toFixed(4)+', '+parseFloat(o.lon).toFixed(4);}
+        if(a===''||a==='--'||a.toLowerCase()==='none'){
+          adr.innerHTML=parseFloat(o.lat).toFixed(4)+', '+parseFloat(o.lon).toFixed(4);
+          place(o.lat,o.lon);
+        }}
     };
     x.send(null);
   }catch(e){}

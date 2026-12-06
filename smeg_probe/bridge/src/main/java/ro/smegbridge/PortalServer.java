@@ -16,7 +16,7 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 55;
+    static final int PAGE_BUILD = 56;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -172,6 +172,16 @@ final class PortalServer {
                 }
                 body = Telnet.hex(ip, tport, cmd, Math.max(300, Math.min(20000, ms)));
                 type = "text/plain; charset=utf-8";
+            }
+            else if (path.equals("/api/place")) {
+                String qq = query;
+                try { qq = java.net.URLDecoder.decode(qq, "UTF-8"); } catch (Exception ignored) { }
+                String la = "", lo = "";
+                for (String part : qq.split("&")) {
+                    if (part.startsWith("lat=")) la = part.substring(4);
+                    else if (part.startsWith("lon=")) lo = part.substring(4);
+                }
+                body = (la.isEmpty() || lo.isEmpty()) ? "{\"ok\":false}" : Place.reverse(la, lo);
             }
             else if (path.equals("/api/nmea")) {
                 String ip2 = "10.165.237.104";

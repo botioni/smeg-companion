@@ -1,0 +1,97 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'ro.smegbridge'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'ro.smegbridge'
+        minSdk 26
+        targetSdk 34
+        versionCode 81
+        versionName '9.0-bridge'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

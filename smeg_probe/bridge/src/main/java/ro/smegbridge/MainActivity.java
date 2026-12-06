@@ -1,0 +1,614 @@
+package ro.smegbridge;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/** Bridge: API + trimitere locatie. UI simplu, comercial. */
+public class MainActivity extends Activity {
+    private static final int BG = 0xFF0B1622;
+    private static final int CARD = 0xFF0F2234;
+    private static final int LINE = 0xFF1F3B55;
+    private static final int TEXT = 0xFFE8F2FB;
+    private static final int MUTED = 0xFF8FB0C9;
+    private static final int ACCENT = 0xFF38BDF8;
+    private static final int OK = 0xFF37D67A;
+    private static final int BLUE = 0xFF1D5FBF;
+
+    private TextView pill, statusText, btText;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override public void run() { refresh(); ui.postDelayed(this, 1000); }
+    };
+    private Button toggle;
+    private EditText lat, lng, label;
+
+    private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+    private GradientDrawable bg(int color, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private GradientDrawable bgStroke(int color, int stroke, int radiusDp) {
+        GradientDrawable g = bg(color, radiusDp);
+        g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private TextView label(String s, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private Button button(String s, boolean primary, Runnable r) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setBackground(primary ? bg(BLUE, 8) : bgStroke(CARD, LINE, 8));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setOnClickListener(v -> r.run());
+        return b;
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+
+        ScrollView sc = new ScrollView(this);
+        sc.setBackgroundColor(BG);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(18), dp(16), dp(24));
+        sc.addView(root);
+
+        TextView t = label("SMEG Bridge", 25, TEXT, true);
+        root.addView(t);
+        TextView sub = label("API pentru masina · notificari · locatie", 12, MUTED, false);
+        sub.setPadding(0, dp(2), 0, dp(14));
+        root.addView(sub);
+
+        // status card
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(bgStroke(CARD, LINE, 10));
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView st = label("Stare", 12, MUTED, true);
+        row.addView(st, new LinearLayout.LayoutParams(0, -2, 1));
+        pill = label("oprit", 12, Color.WHITE, true);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(10), dp(3), dp(10), dp(3));
+        pill.setBackground(bg(0xFF3B1518, 10));
+        row.addView(pill);
+        card.addView(row);
+
+        statusText = label("", 12, TEXT, false);
+        statusText.setPadding(0, dp(8), 0, 0);
+        statusText.setLineSpacing(0, 1.3f);
+        card.addView(statusText);
+
+        btText = label("", 11, MUTED, false);
+        btText.setPadding(0, dp(4), 0, 0);
+        card.addView(btText);
+        root.addView(card, lp(0, 12));
+
+        toggle = button("Porneste bridge", true, () -> {
+            if (PortalServer.isRunning()) stopService(new Intent(this, BridgeService.class));
+            else {
+                Intent s = new Intent(this, BridgeService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(s);
+                else startService(s);
+            }
+            refresh();
+        });
+        root.addView(toggle, lp(8, 6));
+
+        android.widget.Switch auto = new android.widget.Switch(this);
+        auto.setText("Porneste automat la conectarea Bluetooth");
+        auto.setTextColor(TEXT);
+        auto.setTextSize(13);
+        auto.setChecked(Bt.autoStart(this));
+        auto.setOnCheckedChangeListener((btn, on) -> Bt.setAutoStart(this, on));
+        root.addView(auto);
+
+        android.widget.Switch shSw = new android.widget.Switch(this);
+        shSw.setText("Acces shell prin API (/api/sh)");
+        shSw.setTextColor(TEXT);
+        shSw.setTextSize(13);
+        shSw.setChecked(Bt.prefs(this).getBoolean("allow_sh", true));
+        shSw.setOnCheckedChangeListener((btn, on) -> {
+            Bt.prefs(this).edit().putBoolean("allow_sh", on).apply();
+            toast(on ? "Shell activ" : "Shell oprit");
+        });
+        root.addView(shSw);
+        root.addView(button("Unitate Bluetooth (ce declanseaza)", false, this::pickBluetooth), lp(6, 4));
+        root.addView(button("Offset pagina (sus / stanga)", false, this::editOffset), lp(6, 4));
+        root.addView(button("Sursa paginii (URL live, gol = din APK)", false, () -> {
+            EditText e = input("http://192.168.100.125:8010/car.html");
+            e.setText(Bt.prefs(this).getString("page_url", ""));
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Sursa paginii")
+                    .setMessage("Daca pui un URL, Bridge ia pagina de acolo la fiecare reincarcare "
+                            + "(editare live de pe PC). Lasa gol pentru pagina din aplicatie.")
+                    .setView(e)
+                    .setPositiveButton("Salveaza", (d, w) -> {
+                        Bt.prefs(this).edit().putString("page_url", e.getText().toString().trim()).apply();
+                        toast("Sursa salvata");
+                    })
+                    .setNegativeButton("Anuleaza", null)
+                    .show();
+        }), lp(6, 4));
+        root.addView(button("Acces la notificari", false, () -> {
+            try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
+            catch (Exception ignored) { }
+        }), lp(6, 6));
+        root.addView(button("Deschide Google Maps", false, () -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q="))); }
+            catch (Exception e) { toast("Nu pot deschide Maps: " + e); }
+        }), lp(6, 16));
+
+        // location card
+        LinearLayout loc = new LinearLayout(this);
+        loc.setOrientation(LinearLayout.VERTICAL);
+        loc.setBackground(bgStroke(CARD, LINE, 10));
+        loc.setPadding(dp(12), dp(12), dp(12), dp(12));
+        loc.addView(label("TRIMITE O LOCATIE LA MASINA", 11, ACCENT, true));
+
+        lat = input("latitudine (46.7712)");
+        loc.addView(lat, lp(8, 5));
+        lng = input("longitudine (23.6236)");
+        loc.addView(lng, lp(0, 5));
+        label = input("nume loc (optional)");
+        loc.addView(label, lp(0, 8));
+        loc.addView(button("Trimite la masina", true, () -> {
+            String a = lat.getText().toString().trim().replace(',', '.');
+            String g = lng.getText().toString().trim().replace(',', '.');
+            if (a.isEmpty() || g.isEmpty()) { toast("Completeaza lat si lng."); return; }
+            PortalServer.addCommand(a, g, label.getText().toString().trim());
+            toast("Trimis: " + a + ", " + g);
+        }), lp(0, 6));
+        root.addView(loc, lp(0, 10));
+
+        TextView hint = label("Din Google Maps: Share → SMEG Bridge. Coordonatele ajung la masina, "
+                + "iar pagina de pe ecran porneste navigatia.", 11, MUTED, false);
+        hint.setLineSpacing(0, 1.3f);
+        root.addView(hint);
+
+        setContentView(sc);
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1); }
+            catch (Exception ignored) { }
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            try { requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 2); }
+            catch (Exception ignored) { }
+        }
+
+        handleShare(getIntent());
+        refresh();
+    }
+
+    private LinearLayout.LayoutParams lp(int topDp, int bottomDp) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(0, dp(topDp), 0, dp(bottomDp));
+        return p;
+    }
+
+    private EditText num(LinearLayout box, String label, String key, int def) {
+        box.addView(label(label, 11, MUTED, false));
+        EditText e = input(String.valueOf(def));
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        e.setText(String.valueOf(Bt.prefs(this).getInt(key, def)));
+        box.addView(e, lp(0, 4));
+        return e;
+    }
+
+    private void editOffset() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(6), dp(18), dp(0));
+
+        EditText et = num(box, "sus (px) - bara unitatii", "top_offset", 60);
+        EditText eb = num(box, "jos (px)", "bottom_offset", 32);
+        EditText el = num(box, "stanga (px) - butonul unitatii", "left_offset", 56);
+        EditText er = num(box, "dreapta (px)", "right_offset", 32);
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Zona sigura a paginii (px)")
+                .setMessage("Margini libere pentru elementele suprapuse ale unitatii. "
+                        + "Le poti ajusta pana cand pagina e incadrata perfect.")
+                .setView(box)
+                .setPositiveButton("Salveaza", (d, w) -> {
+                    android.content.SharedPreferences p = Bt.prefs(this);
+                    p.edit()
+                            .putInt("top_offset", parse(et, 60))
+                            .putInt("bottom_offset", parse(eb, 32))
+                            .putInt("left_offset", parse(el, 56))
+                            .putInt("right_offset", parse(er, 32))
+                            .apply();
+                    toast("Zona sigura salvata. Reincarca pagina pe unitate.");
+                })
+                .setNegativeButton("Anuleaza", null)
+                .show();
+    }
+
+    private int parse(EditText e, int def) {
+        try { return Integer.parseInt(e.getText().toString().trim()); }
+        catch (Exception ignored) { return def; }
+    }
+
+    private EditText input(String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setTextSize(14);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(MUTED);
+        e.setBackground(bgStroke(0xFF112A40, LINE, 8));
+        e.setPadding(dp(10), dp(8), dp(10), dp(8));
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_TEXT);
+        if (hint.startsWith("lat") || hint.startsWith("long"))
+            e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        return e;
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShare(intent);
+    }
+
+    private void handleShare(Intent it) {
+        if (it == null) return;
+        String text = null;
+        if (Intent.ACTION_SEND.equals(it.getAction())) text = it.getStringExtra(Intent.EXTRA_TEXT);
+        else if (Intent.ACTION_VIEW.equals(it.getAction()) && it.getData() != null)
+            text = it.getData().toString();
+        if (text == null) return;
+
+        double[] ll = parseLatLng(text);
+        if (ll != null) { send(ll, text); return; }
+
+        final String url = firstUrl(text);
+        if (url != null) {
+            final String src = text;
+            toast("Citesc linkul...");
+            new Thread(() -> {
+                final double[] c = resolveCoords(url);
+                runOnUiThread(() -> {
+                    if (c == null) toast("Link fara coordonate.");
+                    else send(c, src);
+                });
+            }).start();
+            return;
+        }
+        toast("Link fara coordonate.");
+    }
+
+    private void send(double[] ll, String label) {
+        PortalServer.addCommand(String.valueOf(ll[0]), String.valueOf(ll[1]), label);
+        toast("Trimis la masina: " + ll[0] + ", " + ll[1]);
+    }
+
+    private static String firstUrl(String t) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("https?://[^\\s]+").matcher(t);
+        return m.find() ? m.group() : null;
+    }
+
+    /** Rezolva linkul: redirecturi, apoi coordonate din URL, pagina sau geocodare pe numele locului. */
+    private static double[] resolveCoords(String url) {
+        String cur = url;
+        String lastMaps = null;
+        int consent = 0;
+        for (int hop = 0; hop < 8; hop++) {
+            double[] ll = parseLatLng(cur);
+            if (ll != null) return ll;
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL(cur).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10)");
+                int code = c.getResponseCode();
+                String loc = c.getHeaderField("Location");
+                if (code >= 300 && code < 400 && loc != null) {
+                    String next = new java.net.URL(new java.net.URL(cur), loc).toString();
+                    if (next.contains("consent.google")) {
+                        String cont = param(next, "continue");
+                        if (cont != null && consent < 2) {
+                            consent++;
+                            cur = cont;
+                            if (cont.contains("/maps")) lastMaps = cont;
+                            c.disconnect();
+                            continue;
+                        }
+                        break;
+                    }
+                    if (next.contains("/maps")) lastMaps = next;
+                    cur = next;
+                    c.disconnect();
+                    continue;
+                }
+                // pagina finala: cauta coordonate in continut
+                java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                if (in != null) {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) > 0 && total < 300000) { bo.write(buf, 0, n); total += n; }
+                    in.close();
+                    c.disconnect();
+                    ll = parseLatLng(bo.toString("UTF-8"));
+                    if (ll != null) return ll;
+                } else c.disconnect();
+                break;
+            } catch (Exception e) {
+                try { if (c != null) c.disconnect(); } catch (Exception ignored) { }
+                break;
+            }
+        }
+        // fallback: geocodeaza numele locului din URL (sau din parametrul q=)
+        String place = placeName(lastMaps != null ? lastMaps : cur);
+        if (place == null) place = qText(lastMaps != null ? lastMaps : cur);
+        if (place != null) return geocode(place);
+        return null;
+    }
+
+    private static String param(String url, String name) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("[?&]" + name + "=([^&]+)").matcher(url);
+            if (!m.find()) return null;
+            return java.net.URLDecoder.decode(m.group(1), "UTF-8");
+        } catch (Exception e) { return null; }
+    }
+
+    private static String qText(String url) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]q=([^&]+)").matcher(url);
+            if (!m.find()) return null;
+            String q = java.net.URLDecoder.decode(m.group(1), "UTF-8").replace('+', ' ').trim();
+            if (q.matches("^-?\\d+\\.\\d+,.*")) return null;
+            return q.isEmpty() ? null : q;
+        } catch (Exception e) { return null; }
+    }
+
+    private static String placeName(String url) {
+        try {
+            int a = url.indexOf("/maps/place/");
+            if (a < 0) return null;
+            a += "/maps/place/".length();
+            int b = url.indexOf('/', a);
+            String raw = b > 0 ? url.substring(a, b) : url.substring(a);
+            raw = raw.replace('+', ' ');
+            raw = java.net.URLDecoder.decode(raw, "UTF-8");
+            return raw.trim().isEmpty() ? null : raw.trim();
+        } catch (Exception e) { return null; }
+    }
+
+    private static double[] parseLatLng(String raw) {
+        String t = raw;
+        try { t = java.net.URLDecoder.decode(raw, "UTF-8"); } catch (Exception ignored) { }
+        String[] pats = {
+                "!3d(-?\\d+\\.\\d+)!4d(-?\\d+\\.\\d+)",
+                "[?&]center=(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)",
+                "loc:(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)",
+                "[?&]q=(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)",
+                "@(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)",
+                "[?&]ll=(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)",
+                "geo:(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)",
+                "^\\s*(-?\\d+\\.\\d+)\\s*,\\s*(-?\\d+\\.\\d+)"
+        };
+        for (String p : pats) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(p).matcher(t);
+            if (m.find()) {
+                try { return new double[]{Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2))}; }
+                catch (Exception ignored) { }
+            }
+        }
+        return null;
+    }
+
+    private boolean btGranted() {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        try {
+            return checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) { return false; }
+    }
+
+    private static double[] geocode(String place) {
+        java.net.HttpURLConnection c = null;
+        try {
+            String q = java.net.URLEncoder.encode(place, "UTF-8");
+            String u = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + q;
+            c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "SMEG-Bridge/1.0");
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            c.disconnect();
+            String j = bo.toString("UTF-8");
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\"lat\":\"(-?\\d+\\.\\d+)\",\"lon\":\"(-?\\d+\\.\\d+)\"")
+                    .matcher(j);
+            if (m.find())
+                return new double[]{Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2))};
+        } catch (Exception e) {
+            try { if (c != null) c.disconnect(); } catch (Exception ignored) { }
+        }
+        return geocode2(place);
+    }
+
+    private static double[] geocode2(String place) {
+        java.net.HttpURLConnection c = null;
+        try {
+            String q = java.net.URLEncoder.encode(place, "UTF-8");
+            String u = "https://photon.komoot.io/api/?limit=1&q=" + q;
+            c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "SMEG-Bridge/1.0");
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            c.disconnect();
+            String j = bo.toString("UTF-8");
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\"coordinates\":\\[(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)\\]")
+                    .matcher(j);
+            if (m.find())
+                return new double[]{Double.parseDouble(m.group(2)), Double.parseDouble(m.group(1))};
+        } catch (Exception e) {
+            try { if (c != null) c.disconnect(); } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    private void pickBluetooth() {
+        if (!btGranted()) {
+            if (Build.VERSION.SDK_INT >= 31) {
+                requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 2);
+                toast("Accepta permisiunea Bluetooth, apoi apasa din nou.");
+            }
+            return;
+        }
+        final java.util.List<android.bluetooth.BluetoothDevice> list = new java.util.ArrayList<>();
+        try {
+            android.bluetooth.BluetoothManager bm =
+                    (android.bluetooth.BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
+            android.bluetooth.BluetoothAdapter a = bm == null ? null : bm.getAdapter();
+            if (a == null || !a.isEnabled()) { toast("Bluetooth oprit."); return; }
+            list.addAll(a.getBondedDevices());
+        } catch (Exception e) {
+            toast("Nu pot citi dispozitivele: " + e);
+            return;
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(CARD, 12));
+        box.setPadding(dp(16), dp(14), dp(16), dp(12));
+
+        TextView t = label("Alege unitatea Bluetooth", 17, TEXT, true);
+        box.addView(t);
+        TextView sub = label("Bridge-ul porneste cand se conecteaza dispozitivul ales.", 11, MUTED, false);
+        sub.setPadding(0, dp(4), 0, dp(10));
+        box.addView(sub);
+
+        final android.app.Dialog[] dlg = new android.app.Dialog[1];
+
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+
+        TextView none = label("- fara filtru (orice dispozitiv) -", 13, ACCENT, true);
+        none.setPadding(dp(8), dp(10), dp(8), dp(10));
+        none.setBackground(bgStroke(0xFF112A40, LINE, 8));
+        none.setOnClickListener(v -> { Bt.setTarget(this, "", ""); toast("Fara filtru."); refresh(); dlg[0].dismiss(); });
+        listBox.addView(none, lp(0, 8));
+
+        for (final android.bluetooth.BluetoothDevice d : list) {
+            String n;
+            try { n = d.getName(); } catch (Exception e) { n = null; }
+            if (n == null || n.isEmpty()) n = "(fara nume)";
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setBackground(bgStroke(0xFF112A40, LINE, 8));
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.addView(label(n, 14, TEXT, true));
+            row.addView(label(d.getAddress(), 11, MUTED, false));
+            final String name = n;
+            row.setOnClickListener(v -> {
+                Bt.setTarget(this, d.getAddress(), name);
+                toast("Ales: " + name);
+                refresh();
+                dlg[0].dismiss();
+            });
+            listBox.addView(row, lp(0, 6));
+        }
+
+        android.widget.ScrollView sc = new android.widget.ScrollView(this);
+        sc.addView(listBox);
+        LinearLayout.LayoutParams scp = new LinearLayout.LayoutParams(-1, dp(300));
+        box.addView(sc, scp);
+
+        Button close = button("Inchide", false, () -> dlg[0].dismiss());
+        box.addView(close, lp(10, 0));
+
+        dlg[0] = new android.app.Dialog(this);
+        dlg[0].requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dlg[0].setContentView(box);
+        android.view.Window w = dlg[0].getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            w.setLayout((int) (dm.widthPixels * 0.9f), android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dlg[0].show();
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    private void refresh() {
+        if (pill == null) return;
+        boolean run = PortalServer.isRunning();
+        pill.setText(run ? "PORNIT" : "oprit");
+        pill.setBackground(bg(run ? 0xFF0F3B2A : 0xFF3B1518, 10));
+        pill.setTextColor(run ? OK : 0xFFFF8A8A);
+        toggle.setText(run ? "Opreste bridge" : "Porneste bridge");
+
+        String tn = Bt.targetName(this), tm = Bt.targetMac(this);
+        statusText.setText("Server: " + PortalServer.url()
+                + "\nNotificari: " + (NotifService.isConnected() ? "active" : "fara acces"));
+        btText.setText("Bluetooth: " + (btGranted() ? "" : "[permisiune lipsa] ")
+                + (tm.isEmpty() ? "nesetat (auto dupa nume)" : tn + " - " + tm)
+                + " - auto: " + (Bt.autoStart(this) ? "da" : "nu"));
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        refresh();
+        ui.removeCallbacks(tick);
+        ui.postDelayed(tick, 800);
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        ui.removeCallbacks(tick);
+    }
+}

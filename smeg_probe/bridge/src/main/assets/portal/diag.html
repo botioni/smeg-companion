@@ -1,0 +1,62 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/1999/REC-html401-19991224/loose.dtd">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>API diag</title>
+<style>
+html,body{margin:0;padding:0;background:#08121c;color:#dcecfa;font-family:Arial;width:100%;height:100%;overflow:hidden}
+#t{padding:8px 8px 8px 70px;font-size:11.5px;line-height:1.45}
+b{color:#8cc6f0}
+.ok{color:#34d399}.err{color:#ff8a8a}
+</style>
+</head>
+<body>
+<div id="t">...</div>
+<script>
+var L=[];
+function add(n,v){L.push('<b>'+n+'</b>: '+v);}
+function call(n,fn){try{var v=fn();add(n,(v===undefined?'undefined':(v===null?'null':v)));}catch(e){L.push('<span class=err><b>'+n+'</b>: ERR '+e+'</span>');}}
+function has(n,o){L.push('<span class='+(o?'ok':'err')+'>'+(o?'ARE ':'LIPSA ')+n+'</span>');}
+has('GetCar',window.GetCar);
+has('GetCurrentPosition',window.GetCurrentPosition);
+has('GetDestination',window.GetDestination);
+has('GetNextWaypoint',window.GetNextWaypoint);
+has('GetSource',window.GetSource);
+has('JavascriptBinding',window.JavascriptBinding);
+if(window.GetCar){
+  call('Car.VIN',function(){return GetCar.VIN();});
+  call('Car.DrivingState',function(){return GetCar.DrivingState();});
+  call('Car.FuelType',function(){return GetCar.FuelType();});
+  call('Car.Speed',function(){return GetCar.Speed();});
+  call('Car.Mileage',function(){return GetCar.Mileage();});
+  call('Car.Autonomy',function(){return GetCar.Autonomy();});
+}
+if(window.GetCurrentPosition){
+  call('Pos.Latitude',function(){return GetCurrentPosition.Latitude();});
+  call('Pos.Longitude',function(){return GetCurrentPosition.Longitude();});
+  call('Pos.Altitude',function(){return GetCurrentPosition.Altitude();});
+  call('Pos.Street',function(){return GetCurrentPosition.Street();});
+  call('Pos.Town',function(){return GetCurrentPosition.Town();});
+  call('Pos.Country',function(){return GetCurrentPosition.Country();});
+}
+if(window.GetDestination){
+  call('Dest.Street',function(){return GetDestination.Street();});
+  call('Dest.Town',function(){return GetDestination.Town();});
+  call('Dest.Country',function(){return GetDestination.Country();});
+  call('Dest.ETA',function(){return GetDestination.ETAHours()+':'+GetDestination.ETAMinutes();});
+}
+if(window.GetNextWaypoint){
+  call('Next.Street',function(){return GetNextWaypoint.Street();});
+  call('Next.Town',function(){return GetNextWaypoint.Town();});
+  call('Next.ETA',function(){return GetNextWaypoint.ETAHours()+':'+GetNextWaypoint.ETAMinutes();});
+}
+if(window.GetSource){
+  call('Source.State',function(){return GetSource.State();});
+}
+if(window.JavascriptBinding){
+  call('InternetStatus',function(){return JavascriptBinding.GetInternetStatus();});
+}
+document.getElementById('t').innerHTML=L.join('<br>');
+</script>
+</body>
+</html>

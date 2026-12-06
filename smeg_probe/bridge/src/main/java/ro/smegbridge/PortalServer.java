@@ -1,0 +1,426 @@
+package ro.smegbridge;
+
+import android.content.Context;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Doar API: notificari, status telefon, comenzi. Fara HTML. */
+final class PortalServer {
+    private static final int PORT = 8080;
+    /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
+    static final int PAGE_BUILD = 54;
+    private static ServerSocket server;
+    private static Thread thread;
+    private static volatile boolean running;
+    private static Context ctx;
+
+    static final class Cmd { int id; String lat, lng, label; boolean ack; long time; }
+    private static final List<Cmd> CMDS = new ArrayList<>();
+    private static int nextCmd = 1;
+    private static volatile String LAST_VIEW = "";
+    private static volatile String PAGE_HASH = "";
+    private static final java.util.List<String> RECENT = new java.util.ArrayList<>();
+    private static volatile String REPORT = "";
+
+    private PortalServer() { }
+
+    static void addCommand(String lat, String lng, String label) {
+        synchronized (CMDS) {
+            Cmd c = new Cmd();
+            c.id = nextCmd++;
+            c.lat = lat; c.lng = lng;
+            c.label = label == null ? "" : label;
+            c.ack = false;
+            c.time = System.currentTimeMillis();
+            CMDS.add(c);
+            while (CMDS.size() > 20) CMDS.remove(0);
+        }
+    }
+
+    static String url() {
+        String ip = Net.panIp();
+        if (ip == null) ip = Net.localIp();
+        return "http://" + (ip == null ? "127.0.0.1" : ip) + ":" + PORT;
+    }
+
+    static synchronized String start(Context c) {
+        ctx = c.getApplicationContext();
+        Telnet.init(ctx);
+        if (running) return url();
+        try {
+            server = new ServerSocket(PORT, 50);
+        } catch (Exception e) {
+            return "eroare: " + e;
+        }
+        running = true;
+        thread = new Thread(() -> {
+            while (running) {
+                try {
+                    Socket s = server.accept();
+                    new Thread(() -> handle(s), "bridge-http").start();
+                } catch (Exception ignored) { }
+            }
+        }, "bridge-server");
+        thread.setDaemon(true);
+        thread.start();
+        return url();
+    }
+
+    static synchronized void stop() {
+        running = false;
+        try { if (server != null) server.close(); } catch (Exception ignored) { }
+        server = null;
+    }
+
+    static boolean isRunning() { return running; }
+
+    private static void handle(Socket s) {
+        try (Socket sock = s) {
+            sock.setSoTimeout(5000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+            String line = in.readLine();
+            if (line == null || line.isEmpty()) return;
+            String[] parts = line.split(" ");
+            String method = parts.length > 0 ? parts[0] : "GET";
+            int clen = 0;
+            String h;
+            while ((h = in.readLine()) != null && !h.isEmpty()) {
+                String hl = h.toLowerCase();
+                if (hl.startsWith("content-length:")) {
+                    try { clen = Integer.parseInt(h.substring(15).trim()); } catch (Exception ignored) { }
+                }
+            }
+            String target = parts.length > 1 ? parts[1] : "/";
+            if (target.startsWith("http")) {
+                int idx = target.indexOf('/', target.indexOf("//") + 2);
+                target = idx > 0 ? target.substring(idx) : "/";
+            }
+            String path = target;
+            String query = "";
+            int q = path.indexOf('?');
+            if (q >= 0) { query = path.substring(q + 1); path = path.substring(0, q); }
+
+            synchronized (RECENT) {
+                RECENT.add(new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date()) + " " + path
+                        + (query.isEmpty() ? "" : "?" + (query.length() > 40 ? query.substring(0, 40) : query)));
+                while (RECENT.size() > 25) RECENT.remove(0);
+            }
+
+            String body;
+            String type = "application/json; charset=utf-8";
+            int code = 200;
+            if (path.equals("/api/notifications")) {
+                String nj = NotifService.json();
+                String sj = statusJson();
+                if (nj.endsWith("}") && sj.startsWith("{"))
+                    body = nj.substring(0, nj.length() - 1) + "," + sj.substring(1);
+                else body = nj;
+            }
+            else if (path.equals("/api/status")) body = statusJson();
+            else if (path.equals("/api/commands")) body = commandsJson();
+            else if (path.equals("/api/last")) body = lastJson();
+            else if (path.equals("/api/ack")) {
+                try { ack(Integer.parseInt(query.replace("id=", "").trim())); } catch (Exception ignored) { }
+                body = "{\"ok\":true}";
+            } else if (path.equals("/api/ping")) body = "{\"bridge\":true}";
+            else if (path.equals("/api/sh")) {
+                boolean allow = true;
+                try { allow = Bt.prefs(ctx).getBoolean("allow_sh", true); } catch (Exception ignored) { }
+                if (!allow) {
+                    code = 403;
+                    body = "acces shell oprit din aplicatie";
+                    type = "text/plain; charset=utf-8";
+                } else {
+                String qq = query;
+                try { qq = java.net.URLDecoder.decode(qq, "UTF-8"); } catch (Exception ignored) { }
+                String cmd = "";
+                int ms = 1500;
+                int tport = 23;
+                String ip = null;
+                for (String part : qq.split("&")) {
+                    if (part.startsWith("cmd=")) cmd = part.substring(4);
+                    else if (part.startsWith("ms=")) { try { ms = Integer.parseInt(part.substring(3)); } catch (Exception ignored) { } }
+                    else if (part.startsWith("ip=")) ip = part.substring(3);
+                    else if (part.startsWith("port=")) { try { tport = Integer.parseInt(part.substring(5)); } catch (Exception ignored) { } }
+                }
+                if (ip == null || ip.isEmpty()) {
+                    ip = "10.165.237.104";
+                    try { ip = Bt.prefs(ctx).getString("unit_ip", ip); } catch (Exception ignored) { }
+                }
+                body = Telnet.run(ip, tport, cmd, Math.max(300, Math.min(15000, ms)));
+                type = "text/plain; charset=utf-8";
+                }
+            }
+            else if (path.equals("/api/raw")) {
+                String qq = query;
+                try { qq = java.net.URLDecoder.decode(qq, "UTF-8"); } catch (Exception ignored) { }
+                String cmd = ""; int ms = 3000; int tport = 20000;
+                String ip = "10.165.237.104";
+                for (String part : qq.split("&")) {
+                    if (part.startsWith("cmd=")) cmd = part.substring(4);
+                    else if (part.startsWith("ms=")) { try { ms = Integer.parseInt(part.substring(3)); } catch (Exception ignored) { } }
+                    else if (part.startsWith("port=")) { try { tport = Integer.parseInt(part.substring(5)); } catch (Exception ignored) { } }
+                    else if (part.startsWith("ip=")) ip = part.substring(3);
+                }
+                body = Telnet.hex(ip, tport, cmd, Math.max(300, Math.min(20000, ms)));
+                type = "text/plain; charset=utf-8";
+            }
+            else if (path.equals("/api/nmea")) {
+                String ip2 = "10.165.237.104";
+                try { ip2 = Bt.prefs(ctx).getString("unit_ip", ip2); } catch (Exception ignored) { }
+                body = Nmea.json(ip2, 1500);
+            }
+            else if (path.equals("/api/setpage") && method.equals("POST")) {
+                StringBuilder sb = new StringBuilder();
+                char[] cbuf = new char[4096];
+                int left = clen, n;
+                while (left > 0 && (n = in.read(cbuf, 0, Math.min(cbuf.length, left))) > 0) {
+                    sb.append(cbuf, 0, n);
+                    left -= n;
+                }
+                body = "{\"ok\":" + savePage(sb.toString()) + ",\"len\":" + sb.length() + "}";
+            }
+            else if (path.equals("/api/send")) {
+                String qq = query;
+                try { qq = java.net.URLDecoder.decode(qq, "UTF-8"); } catch (Exception ignored) { }
+                String lat = "", lng = "", lbl = "";
+                for (String part : qq.split("&")) {
+                    if (part.startsWith("lat=")) lat = part.substring(4);
+                    else if (part.startsWith("lng=")) lng = part.substring(4);
+                    else if (part.startsWith("label=")) lbl = part.substring(6);
+                }
+                if (lat.length() > 0 && lng.length() > 0) {
+                    addCommand(lat, lng, lbl);
+                    body = "{\"ok\":true}";
+                } else body = "{\"ok\":false,\"err\":\"lat/lng\"}";
+            }
+            else if (path.equals("/api/report")) {
+                if (query.length() > 4) {
+                    String qq = query;
+                    try { qq = java.net.URLDecoder.decode(qq, "UTF-8"); } catch (Exception ignored) { }
+                    REPORT = qq.startsWith("msg=") ? qq.substring(4) : qq;
+                }
+                body = REPORT;
+                type = "text/plain; charset=utf-8";
+            }
+            else if (path.equals("/api/recent")) {
+                StringBuilder rb = new StringBuilder();
+                synchronized (RECENT) { for (String r : RECENT) rb.append(r).append('\n'); }
+                body = rb.toString();
+                type = "text/plain; charset=utf-8";
+            }
+            else if (path.equals("/api/pagehash")) { body = PAGE_HASH; type = "text/plain; charset=utf-8"; }
+            else if (path.equals("/api/if")) { body = Telnet.interfaces(); type = "text/plain; charset=utf-8"; }
+            else if (path.equals("/api/viewport")) {
+                LAST_VIEW = query;
+                body = "{\"ok\":true}";
+            }
+            else if (path.equals("/api/diag")) body = "{\"build\":" + PAGE_BUILD
+                    + ",\"page\":\"" + esc(LAST_VIEW) + "\"}";
+            else if (path.equals("/api/pageinfo")) body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\"}";
+            else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
+            else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/index.html")) {
+                body = page(); type = "text/html; charset=utf-8";
+            }
+            else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
+            else { code = 404; body = "not found"; type = "text/plain; charset=utf-8"; }
+
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            OutputStream out = sock.getOutputStream();
+            String status = code == 200 ? "OK" : code == 204 ? "No Content" : "Not Found";
+            out.write(("HTTP/1.1 " + code + " " + status + "\r\n"
+                    + "Content-Type: " + type + "\r\n"
+                    + "Content-Length: " + bytes.length + "\r\n"
+                    + "Access-Control-Allow-Origin: *\r\n"
+                    + "Cache-Control: no-store, no-cache, must-revalidate\r\n"
+                    + "Pragma: no-cache\r\n"
+                    + "Expires: 0\r\n"
+                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(bytes);
+            out.flush();
+        } catch (Exception ignored) { }
+    }
+
+    private static String page() {
+        String s = null;
+        String src = "";
+        try { src = Bt.prefs(ctx).getString("page_url", ""); } catch (Exception ignored) { }
+        if (src != null && src.length() > 8) {
+            s = fetch(src);
+        }
+        if (s == null) s = pageFile();
+        if (s == null) s = asset("portal/dashboard.html");
+        int t = 60, l = 56, bo = 32, r = 32;
+        try {
+            android.content.SharedPreferences p = Bt.prefs(ctx);
+            t = p.getInt("top_offset", 60);
+            l = p.getInt("left_offset", 56);
+            bo = p.getInt("bottom_offset", 32);
+            r = p.getInt("right_offset", 32);
+        } catch (Exception ignored) { }
+        s = s.replace("var B='http://10.165.237.41:8080';", "var B='';");
+        s = s.replace("var TOPP=60;", "var TOPP=" + t + ";");
+        s = s.replace("var LEFTP=56;", "var LEFTP=" + l + ";");
+        s = s.replace("var BOTP=32;", "var BOTP=" + bo + ";");
+        s = s.replace("var RIGHTP=32;", "var RIGHTP=" + r + ";");
+        s = s.replace("var PB=0;", "var PB=" + PAGE_BUILD + ";");
+        PAGE_HASH = Integer.toHexString(s.hashCode());
+        boolean live = false;
+        try { live = Bt.prefs(ctx).getString("page_url", "").length() > 8; } catch (Exception ignored) { }
+        if (!live) live = pageFile() != null;
+        if (true) {
+            String hook = "<script>var PH='" + PAGE_HASH + "';setInterval(function(){"
+                    + "try{var x=new XMLHttpRequest();x.open('GET','/api/pagehash?t='+new Date().getTime(),true);"
+                    + "x.onreadystatechange=function(){if(x.readyState==4&&x.status==200&&x.responseText&&x.responseText!=PH)"
+                    + "{location.reload();}};x.send(null);}catch(e){}},30000);</script>";
+            int i = s.lastIndexOf("</body>");
+            if (i > 0) s = s.substring(0, i) + hook + s.substring(i);
+            else s = s + hook;
+        }
+        return s;
+    }
+
+    /** Ia pagina de la un URL (editare live de pe PC). */
+    private static String fetch(String url) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(4000);
+            c.setRequestProperty("Cache-Control", "no-store");
+            int code = c.getResponseCode();
+            if (code != 200) return null;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            in.close();
+            String s = bo.toString("UTF-8");
+            return s.length() > 500 ? s : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static java.io.File pageFileObj() {
+        try { return new java.io.File(ctx.getFilesDir(), "page.html"); }
+        catch (Exception e) { return null; }
+    }
+
+    private static boolean savePage(String html) {
+        try {
+            java.io.File f = pageFileObj();
+            if (f == null) return false;
+            if (html == null || html.length() < 100) {
+                if (f.exists()) f.delete();
+                return true;
+            }
+            java.io.FileWriter w = new java.io.FileWriter(f, false);
+            w.write(html);
+            w.close();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String pageFile() {
+        try {
+            java.io.File f = pageFileObj();
+            if (f == null || !f.exists() || f.length() < 500) return null;
+            byte[] b = new byte[(int) f.length()];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int off = 0, n;
+            while (off < b.length && (n = in.read(b, off, b.length - off)) > 0) off += n;
+            in.close();
+            return new String(b, 0, off, "UTF-8");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String asset(String name) {
+        try (java.io.InputStream in = ctx.getAssets().open(name)) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            return bo.toString("UTF-8");
+        } catch (Exception e) {
+            return "<html><body>Lipseste " + name + "</body></html>";
+        }
+    }
+
+    private static String commandsJson() {
+        StringBuilder b = new StringBuilder("[");
+        synchronized (CMDS) {
+            boolean first = true;
+            for (Cmd c : CMDS) {
+                if (c.ack) continue;
+                if (!first) b.append(',');
+                first = false;
+                b.append("{\"id\":").append(c.id)
+                        .append(",\"lat\":\"").append(c.lat)
+                        .append("\",\"lng\":\"").append(c.lng)
+                        .append("\",\"label\":\"").append(esc(c.label)).append("\"}");
+            }
+        }
+        return b.append(']').toString();
+    }
+
+    private static String lastJson() {
+        StringBuilder b = new StringBuilder("[");
+        synchronized (CMDS) {
+            boolean first = true;
+            for (Cmd c : CMDS) {
+                if (!first) b.append(',');
+                first = false;
+                b.append("{\"id\":").append(c.id)
+                        .append(",\"lat\":\"").append(c.lat)
+                        .append("\",\"lng\":\"").append(c.lng)
+                        .append("\",\"ack\":").append(c.ack)
+                        .append(",\"label\":\"").append(esc(c.label)).append("\"}");
+            }
+        }
+        return b.append(']').toString();
+    }
+
+    private static void ack(int id) {
+        synchronized (CMDS) {
+            for (Cmd c : CMDS) if (c.id == id) { c.ack = true; break; }
+        }
+    }
+
+    private static String esc(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
+    }
+
+    private static String statusJson() {
+        StringBuilder b = new StringBuilder("{");
+        try {
+            android.os.BatteryManager bm = (android.os.BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+            int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            boolean chg = bm.isCharging();
+            b.append("\"battery\":").append(pct).append(",\"charging\":").append(chg);
+        } catch (Throwable e) {
+            b.append("\"battery\":-1,\"charging\":false");
+        }
+        int sig = -1;
+        try {
+            android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager)
+                    ctx.getSystemService(Context.TELEPHONY_SERVICE);
+            android.telephony.SignalStrength ss = tm.getSignalStrength();
+            if (ss != null) sig = ss.getLevel();
+        } catch (Exception ignored) { }
+        b.append(",\"signal\":").append(sig).append('}');
+        return b.toString();
+    }
+}

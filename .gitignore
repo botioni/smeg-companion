@@ -1,0 +1,44 @@
+# firmware / binare mari
+SMEG_PLUS_UPG/
+SMEG UPG SoftWare*.7z
+*.out
+*.mot
+*.rcc
+*.bin
+
+# analiza generata
+out/
+analysis_out/
+osm/
+dist/
+build/
+ghidra_project/
+ghidra_project_v2/
+ghidra_bcm/
+ghidra_db.rep/
+ghidra_upg.rep/
+ghidra_upgrade.rep/
+ghidra_builtins.rep/
+tools/
+repos/
+smegbackup/
+__pycache__/
+*.log
+
+# Android
+smeg_probe/**/build/
+smeg_probe/.gradle/
+smeg_probe/local.properties
+*.iml
+.idea/
+
+# capturi de test
+sim_*.png
+cmp_*.png
+render*.png
+stick_*.png
+bat_zoom.png
+
+# APK-uri vechi (pastram doar ultimele, adaugate manual)
+SmegProbe-*.apk
+SmegBridge-*.apk

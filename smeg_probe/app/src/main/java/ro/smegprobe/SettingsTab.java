@@ -929,7 +929,7 @@ final class SettingsTab {
 
         final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
 
-        if (s.section.equals("supervisor") && s.name.equals("VIN")) {
+        if (vinAllowed() && s.section.equals("supervisor") && s.name.equals("VIN")) {
             TextView vinBtn = Ui.button(app, "Schimbă VIN", () -> promptVin(s, liveVal));
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2);
             vlp.setMargins(0, Ui.dp(app, 12), 0, 0);
@@ -1088,7 +1088,13 @@ final class SettingsTab {
         return !risk.startsWith("Protejat");
     }
 
-    private void promptVin(final Db.Setting s, final TextView liveVal) {
+    /** Editorul de VIN exista doar in build-ul local (clasa VinLocal nu e publicata). */
+    private boolean vinAllowed() {
+        try { Class.forName("ro.smegprobe.VinLocal"); return true; }
+        catch (Throwable ignored) { return false; }
+    }
+
+    void promptVin(final Db.Setting s, final TextView liveVal) {
         final EditText in = new EditText(app);
         in.setText(s.value);
         in.setSingleLine(true);

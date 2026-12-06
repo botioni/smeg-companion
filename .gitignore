@@ -50,3 +50,4 @@ SMEGMapBuilder.spec
 # jurnal intern (VIN, anti-furt, licente harti) - NU se publica
 NOTES.md
 README_SMEG_MAP_BUILDER.md
+smeg_probe/app/src/main/java/ro/smegprobe/VinLocal.java

@@ -9,9 +9,19 @@ ASSETS = Path(r"C:\Users\user\smeg\smeg_probe\bridge\src\main\assets\portal")
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8091
 ICON = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 ITEMS = [
-    {"app": "WhatsApp", "pkg": "com.whatsapp", "color": "#00a884", "title": "Nico", "time": "12:41", "text": "Salut, ajungi la masa?"},
-    {"app": "Telegram", "pkg": "org.telegram.messenger", "color": "#2aabee", "title": "Birou", "time": "12:38", "text": "Raport gata"},
-    {"app": "Mesaje", "pkg": "com.google.android.apps.messaging", "color": "#34a853", "title": "Banca", "time": "11:40", "text": "Cod: 4821"},
+    {"app": a, "pkg": k, "color": c, "title": t, "time": tm, "text": x,
+     "lines": x + chr(10) + chr(10).join("Rand %d din mesaj." % n for n in range(2, 9))}
+    for (a, k, c, t, tm, x) in [
+        ("WhatsApp", "com.whatsapp", "#00a884", "Nico", "12:41", "Salut, ajungi la masa?"),
+        ("Telegram", "org.telegram.messenger", "#2aabee", "Birou", "12:38", "Raport gata"),
+        ("Mesaje", "com.google.android.apps.messaging", "#34a853", "Banca", "11:40", "Cod: 4821"),
+        ("WhatsApp", "com.whatsapp", "#00a884", "Mama", "11:12", "Sunt acasa, vii pe la noi?"),
+        ("Gmail", "com.google.android.gm", "#ea4335", "Factura", "10:55", "Factura luna aceasta"),
+        ("Telegram", "org.telegram.messenger", "#2aabee", "Grup", "10:20", "Intalnire la 15:00"),
+        ("WhatsApp", "com.whatsapp", "#00a884", "Andrei", "09:48", "Ti-am trimis pozele"),
+        ("Mesaje", "com.google.android.apps.messaging", "#34a853", "Curier", "09:05", "Coletul ajunge azi"),
+        ("Gmail", "com.google.android.gm", "#ea4335", "Oferta", "08:30", "Reducere 20%"),
+    ]
 ]
 
 

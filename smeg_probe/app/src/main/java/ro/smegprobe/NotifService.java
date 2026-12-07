@@ -17,7 +17,7 @@ import java.util.Locale;
 /** Citeste notificarile telefonului (cu permisiunea utilizatorului) pentru portalul local. */
 public class NotifService extends NotificationListenerService {
     static final class Item {
-        String app = "", title = "", text = "", time = "", color = "";
+        String app = "", title = "", text = "", lines = "", time = "", color = "";
     }
 
     private static final Object LOCK = new Object();
@@ -52,12 +52,18 @@ public class NotifService extends NotificationListenerService {
             String text = str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));
             if (text.isEmpty()) text = str(e.getCharSequence(Notification.EXTRA_TEXT));
             if (text.isEmpty() && n.tickerText != null) text = n.tickerText.toString();
+            String[] cv = conversation(e, title);
+            String lines = cv[0];
+            boolean summary = (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0;
+            if (lines.isEmpty() && summary) return; // rezumat de grup fara continut (ex. "3 new messages")
+            if (!cv[1].isEmpty()) text = cv[1]; // in lista: doar ultimul mesaj; conversatia completa la click
             if (title.isEmpty() && text.isEmpty()) return;
             Item it = new Item();
             it.app = appName(sbn.getPackageName());
             it.color = colorOf(sbn.getPackageName(), n);
             it.title = title;
             it.text = text;
+            it.lines = lines.equals(text) ? "" : lines;
             it.time = new SimpleDateFormat("HH:mm", Locale.US).format(new Date(sbn.getPostTime()));
             synchronized (LOCK) {
                 // elimina duplicatul apropiat
@@ -121,6 +127,51 @@ public class NotifService extends NotificationListenerService {
         }
     }
 
+    /** Mesajele reale (MessagingStyle sau InboxStyle), ultimele 8. Intoarce {conversatia pe linii, ultimul mesaj}.
+     *  Numele expeditorului se omite cand e chiar titlul notificarii (conversatie 1 la 1). */
+    private static String[] conversation(Bundle e, String title) {
+        StringBuilder sb = new StringBuilder();
+        String last = "";
+        try {
+            android.os.Parcelable[] ms = e.getParcelableArray("android.messages");
+            if (ms != null) {
+                int from = Math.max(0, ms.length - 8);
+                for (int i = from; i < ms.length; i++) {
+                    if (!(ms[i] instanceof Bundle)) continue;
+                    Bundle b = (Bundle) ms[i];
+                    String t = str(b.getCharSequence("text"));
+                    if (t.isEmpty()) continue;
+                    String who = str(b.getCharSequence("sender"));
+                    if (who.isEmpty()) {
+                        try {
+                            Object per = b.get("sender_person");
+                            if (per instanceof android.app.Person) who = str(((android.app.Person) per).getName());
+                        } catch (Throwable ignored) { }
+                    }
+                    if (who.equals(title)) who = "";
+                    if (sb.length() > 0) sb.append((char) 10);
+                    if (!who.isEmpty()) sb.append(who).append(": ");
+                    sb.append(t);
+                    last = t;
+                }
+            }
+            if (sb.length() == 0) {
+                CharSequence[] tl = e.getCharSequenceArray("android.textLines");
+                if (tl != null) {
+                    int from = Math.max(0, tl.length - 8);
+                    for (int i = from; i < tl.length; i++) {
+                        String t = str(tl[i]);
+                        if (t.isEmpty()) continue;
+                        if (sb.length() > 0) sb.append((char) 10);
+                        sb.append(t);
+                        last = t;
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+        return new String[]{sb.toString(), last};
+    }
+
     private static String str(CharSequence cs) { return cs == null ? "" : cs.toString().trim(); }
 
     static String json() {
@@ -134,6 +185,7 @@ public class NotifService extends NotificationListenerService {
                     j.put("app", it.app);
                     j.put("title", it.title);
                     j.put("text", it.text);
+                    if (!it.lines.isEmpty()) j.put("lines", it.lines);
                     j.put("time", it.time);
                     j.put("color", it.color);
                     arr.put(j);

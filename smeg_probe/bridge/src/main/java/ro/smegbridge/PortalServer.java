@@ -18,7 +18,7 @@ final class PortalServer {
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
     static final int PAGE_BUILD = 89;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
-    static final int UNIT_BUILD = 9;
+    static final int UNIT_BUILD = 10;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;

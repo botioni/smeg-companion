@@ -974,8 +974,8 @@ final class AdvancedTab {
     private void readPan() {
         app.connectUnit(() -> app.pool.execute(() -> {
             final String live = devicesText(isql(CONN_TMP, SEL_DEV));
-            final String saved = devicesText(isql(CONN_USER, SEL_DEV));
-            final String t = "Live (/SYSTEM_TMP_DATA):\n" + live + "Salvat (/USER_DATA):\n" + saved;
+            final String t = "Live (/SYSTEM_TMP_DATA):\n" + live
+                    + "(baza din /USER_DATA nu se citeste: nu are tabela 'devices' si crapa ClientMgr)";
             app.log("[pan-read] " + t.replace('\n', ' '));
             app.ui.post(() -> { if (panText != null) panText.setText(t); });
         }));
@@ -1011,7 +1011,7 @@ final class AdvancedTab {
                 String sv = app.saveDbSync("connectivity");
                 b.append(NL).append("Salvare (doDbMgrSave connectivity): ")
                         .append(sv.replace(NL, " ").trim()).append(NL);
-                b.append("Salvat (/USER_DATA):").append(NL).append(devicesText(isql(CONN_USER, SEL_DEV)));
+                b.append("(nu citesc /USER_DATA: lipseste tabela devices)");
             }
             final String t = b.toString();
             app.log("[pan-write] " + t.replace(NL, " "));

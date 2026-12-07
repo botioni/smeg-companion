@@ -28,9 +28,7 @@ html,body{-webkit-user-select:none;-moz-user-select:none;user-select:none;margin
 .ico{position:absolute;left:9px;top:9px;width:32px;height:32px;-webkit-border-radius:7px;border-radius:7px;color:#04121e;font-weight:bold;font-size:17px;text-align:center;line-height:32px;overflow:hidden}
 .ico img{position:absolute;left:0;top:0;width:32px;height:32px}
 .drg .it,.drg .gi{-webkit-border-radius:0;border-radius:0}
-.v_nr .it,.v_nr .gi,.v_nr .card,.v_nr .ico,.v_nr .ico2,.v_nr #ovp{-webkit-border-radius:0;border-radius:0}
-.v_no .it{overflow:visible}
-.v_ni .it img{display:none}
+.it,.gi,.ico,.ico2,#ovb,.cnt,.tb{-webkit-border-radius:0;border-radius:0}
 .it .top{font-size:16px;font-weight:bold;color:#e8f2fb}
 .it .top .tm{float:right;color:#9db8cf;font-weight:normal;font-size:12px}
 .it .tx{font-size:15px;color:#d3e2ef;line-height:1.3;max-height:39px;overflow:hidden;margin-top:2px}
@@ -102,7 +100,7 @@ html,body{-webkit-user-select:none;-moz-user-select:none;user-select:none;margin
   </div>
   <div id="right" class="card">
     <div class="hd" onclick="dbgToggle()">MASINA<span class="pill" id="sv">--</span></div>
-    <div class="sb" onclick="spTap()">
+    <div class="sb">
       <div class="sp" id="sp">--</div>
       <div class="un">KM/H</div>
       <div class="adr" id="adr">--</div>
@@ -133,7 +131,7 @@ var TOPP=62;
 var LEFTP=56;
 var BOTP=16;
 var RIGHTP=10;
-var PB=83;
+var PB=88;
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm)B=decodeURIComponent(qm[1]);
 var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);
 var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);
@@ -631,58 +629,6 @@ function renderN(a){
   }
   N=a;
   if(h!==lastN){var bx=$('n');bx.innerHTML=h;lastN=h;fitBody();fitList();}
-}
-var PT={run:0},SPT=0;
-function spTap(){var t=ptNow();if(SPT&&t-SPT<900){SPT=0;perfTest();}else{SPT=t;}}
-function ptLog(m){try{var d=$('dbg');if(d)d.innerHTML+='<br>'+e(m);}catch(z){}}
-function ptNow(){return (new Date()).getTime();}
-function ptScroll(host,steps,cb){
-  var n=0,t0=ptNow(),dir=1,pos=0;
-  function go(){
-    if(n>=steps){cb(ptNow()-t0);return;}
-    pos+=dir*10;
-    if(pos>host.scrollHeight-host.clientHeight){pos=host.scrollHeight-host.clientHeight;dir=-1;}
-    if(pos<0){pos=0;dir=1;}
-    host.scrollTop=pos;n++;
-    setTimeout(go,20);
-  }
-  go();
-}
-function perfTest(){
-  if(PT.run)return;PT.run=1;
-  try{var mm=$('msg');if(mm)mm.innerHTML='Test performanta pornit...';}catch(z){}
-  var d=$('dbg');if(d)d.style.display='none';
-  var host=document.createElement('div');
-  host.style.cssText='position:absolute;left:70px;top:90px;width:420px;height:300px;overflow:hidden;background:#0d1f30;z-index:150';
-  var g='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',h='',i;
-  for(i=0;i<25;i++){h+='<div class=it style="border-left-color:#00a884;background:#0d3a33"><span class=ico style="background:#00a884">W<img src="'+g+'"></span><div class=top><span style="color:#37d67a">WhatsApp</span><span class=tm>12:41</span></div><div class=tx><b>Nico</b> mesaj de test numarul '+i+' cu ceva text mai lung</div></div>';}
-  host.innerHTML=h;document.body.appendChild(host);
-  var vs=[['base',''],['nr','v_nr'],['no','v_no'],['ni','v_ni'],['all','v_nr v_no v_ni']],res=[],k=0,old=document.body.className;
-  function next(){
-    if(k>=vs.length){finish();return;}
-    document.body.className=old+' '+vs[k][1];
-    setTimeout(function(){
-      host.scrollTop=0;
-      ptScroll(host,40,function(ms){res.push(vs[k][0]+'='+(ms/40).toFixed(1));ptLog(vs[k][0]+' '+(ms/40).toFixed(1)+' ms/pas');k++;setTimeout(next,300);});
-    },200);
-  }
-  function finish(){
-    document.body.className=old;
-    try{document.body.removeChild(host);}catch(z){}
-    var t0=ptNow(),a,j,z;
-    for(k=0;k<5;k++){a=[];for(j=0;j<20;j++){a.push({app:'WhatsApp',pkg:'com.whatsapp',color:'#00a884',title:'T'+j,text:'mesaj '+k+' '+j+' lorem ipsum',time:'12:'+(10+j)});}lastN='';renderN(a);z=$('n').offsetHeight;}
-    var rt=((ptNow()-t0)/5).toFixed(1);
-    t0=ptNow();
-    for(k=0;k<30;k++){carFast();carSlow();}
-    var dt=((ptNow()-t0)/30).toFixed(1);
-    NV='';lastN='';
-    var msg='PERF build='+(typeof PB!=='undefined'?PB:'?')+' scroll(ms/pas,ideal 20) '+res.join(' ')+' | render20='+rt+'ms | date='+dt+'ms | '+(window.innerWidth||0)+'x'+(window.innerHeight||0);
-    ptLog(msg);report(msg);
-    try{var m2=$('msg');if(m2){m2.innerHTML='Test performanta gata (rezultat in raport)';setTimeout(function(){m2.innerHTML='';},15000);}}catch(z){}
-    try{if(window.getSelection)window.getSelection().removeAllRanges();}catch(z3){}
-    PT.run=0;
-  }
-  next();
 }
 var NV='';
 function nt(){

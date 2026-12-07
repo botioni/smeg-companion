@@ -16,7 +16,7 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 83;
+    static final int PAGE_BUILD = 88;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -29,6 +29,7 @@ final class PortalServer {
     private static volatile String PAGE_HASH = "";
     private static final java.util.List<String> RECENT = new java.util.ArrayList<>();
     private static volatile String REPORT = "";
+    private static final java.util.ArrayList<String> RLOG = new java.util.ArrayList<>(); // mesaje de test (fara "pos"), ultimele 40
 
     private PortalServer() { }
 
@@ -247,8 +248,38 @@ final class PortalServer {
                     String qq = query;
                     try { qq = java.net.URLDecoder.decode(qq, "UTF-8"); } catch (Exception ignored) { }
                     REPORT = qq.startsWith("msg=") ? qq.substring(4) : qq;
+                    if (!REPORT.startsWith("pos ")) {
+                        String stamp = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+                        synchronized (RLOG) {
+                            RLOG.add(stamp + " " + REPORT); while (RLOG.size() > 40) RLOG.remove(0);
+                            try {
+                                StringBuilder fb = new StringBuilder();
+                                for (String r : RLOG) fb.append(r).append((char) 10);
+                                java.io.FileOutputStream fo = new java.io.FileOutputStream(new java.io.File(ctx.getFilesDir(), "reportlog.txt"));
+                                fo.write(fb.toString().getBytes("UTF-8")); fo.close();
+                            } catch (Exception ignored) { }
+                        }
+                    }
                 }
                 body = REPORT;
+                type = "text/plain; charset=utf-8";
+            }
+            else if (path.equals("/api/reportlog")) {
+                StringBuilder lb = new StringBuilder();
+                synchronized (RLOG) {
+                    if (RLOG.isEmpty()) {
+                        try {
+                            java.io.File lf = new java.io.File(ctx.getFilesDir(), "reportlog.txt");
+                            java.io.FileInputStream fi = new java.io.FileInputStream(lf);
+                            byte[] bb = new byte[(int) lf.length()]; int off = 0, n;
+                            while (off < bb.length && (n = fi.read(bb, off, bb.length - off)) > 0) off += n;
+                            fi.close();
+                            for (String r : new String(bb, 0, off, "UTF-8").split(String.valueOf((char) 10))) if (r.length() > 0) RLOG.add(r);
+                        } catch (Exception ignored) { }
+                    }
+                    for (String r : RLOG) lb.append(r).append((char) 10);
+                }
+                body = lb.toString();
                 type = "text/plain; charset=utf-8";
             }
             else if (path.equals("/api/recent")) {

@@ -195,19 +195,22 @@ final class AdvancedTab {
         fslp.setMargins(0, Ui.dp(app, 8), 0, 0);
         fromStick.setLayoutParams(fslp);
         portal.addView(fromStick);
-        TextView pushPage = Ui.buttonSoft(app, "Scrie pagina in unitate (din telefon)", () -> {
-            new android.app.AlertDialog.Builder(app)
-                    .setTitle("Scrie pagina in unitate?")
-                    .setMessage("Se suprascrie /USER_DATA/internet_user/our.html cu pagina din telefon "
-                            + "si se seteaza portalul pe ea (URL_PSA_portal).\n\nDupa aceea redeschide Internet.")
-                    .setPositiveButton("Da, scrie", (d, w) -> replacePortal())
-                    .setNegativeButton("Nu", null)
-                    .show();
+        TextView linkPage = Ui.buttonSoft(app, "Seteaza portalul pe pagina noastra (link)", () -> {
+            app.connectUnit(() -> app.pool.execute(() -> {
+                StringBuilder b = new StringBuilder();
+                b.append(app.unit.request("taskSpawn(\"tPg" + (System.currentTimeMillis() % 100000)
+                        + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", "
+                        + "\"/USER_DATA/internet_user/our.html\", 0)", 10000)).append('\n');
+                b.append("save: ").append(app.saveDbSync("up_config").replace('\n', ' '));
+                final String txt = b.toString();
+                app.ui.post(() -> app.showText("Portal pe pagina noastra",
+                        txt + "\n\nPagina: /USER_DATA/internet_user/our.html\nRedeschide Internet."));
+            }));
         });
-        LinearLayout.LayoutParams pplp = new LinearLayout.LayoutParams(-1, -2);
-        pplp.setMargins(0, Ui.dp(app, 8), 0, 0);
-        pushPage.setLayoutParams(pplp);
-        portal.addView(pushPage);
+        LinearLayout.LayoutParams lplp = new LinearLayout.LayoutParams(-1, -2);
+        lplp.setMargins(0, Ui.dp(app, 8), 0, 0);
+        linkPage.setLayoutParams(lplp);
+        portal.addView(linkPage);
         TextView exportStick = Ui.buttonSoft(app, "Exporta our.html pe USB (din telefon)", () -> {
             String ip = app.pageIp();
             if (ip == null) { app.toast("Nu am IP; porneste tethering-ul."); return; }

@@ -16,7 +16,7 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 79;
+    static final int PAGE_BUILD = 83;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;

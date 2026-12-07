@@ -536,10 +536,10 @@ function commands(){
           if(m)m.innerHTML='Navigare: trimit '+la+', '+lo+' ...';
           report('nav '+c.id+' call '+la+','+lo+' type='+(typeof jb.LaunchGuidance));
           var rv=jb.LaunchGuidance(la,lo);
-          if(m)m.innerHTML='Navigare: cerere trimisa catre '+(c.label||la+', '+lo)+(rv===undefined?'':' ('+rv+')');
+          if(m)m.innerHTML='Navigare: cerere trimisa catre '+e(c.label||la+', '+lo)+(rv===undefined?'':' ('+e(rv)+')');
           report('nav '+c.id+' done ret='+rv);
         }catch(z){
-          if(m)m.innerHTML='Navigare: eroare '+z;
+          if(m)m.innerHTML='Navigare: eroare '+e(z);
           report('nav '+c.id+' err '+z);
         }
       }

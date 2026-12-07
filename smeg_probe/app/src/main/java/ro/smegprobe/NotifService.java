@@ -52,11 +52,15 @@ public class NotifService extends NotificationListenerService {
             String text = str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));
             if (text.isEmpty()) text = str(e.getCharSequence(Notification.EXTRA_TEXT));
             if (text.isEmpty() && n.tickerText != null) text = n.tickerText.toString();
+            String big = str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));
+            String shortT = str(e.getCharSequence(Notification.EXTRA_TEXT));
             String[] cv = conversation(e, title);
             String lines = cv[0];
             boolean summary = (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0;
             if (lines.isEmpty() && summary) return; // rezumat de grup fara continut (ex. "3 new messages")
             if (!cv[1].isEmpty()) text = cv[1]; // in lista: doar ultimul mesaj; conversatia completa la click
+            // mail si alte aplicatii: in lista textul scurt, la click textul lung (BigText)
+            if (lines.isEmpty() && !big.isEmpty() && !shortT.isEmpty() && !big.equals(shortT)) { lines = big; text = shortT; }
             if (title.isEmpty() && text.isEmpty()) return;
             Item it = new Item();
             it.app = appName(sbn.getPackageName());

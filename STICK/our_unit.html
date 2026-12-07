@@ -61,14 +61,14 @@ body{background:#02050c}
     <div id="xb" class="xx" style="left:604px;top:29px;width:48px"></div>
   </div>
   <div class="p" style="left:0;top:68px;width:426px;height:332px"><div class="hd">VITEZA</div><div class="ic i3" style="left:14px;top:4px"></div>
-    <div id="sp" style="top:36px">0</div><div style="position:absolute;left:0;width:426px;text-align:center;top:200px;font-size:23px;color:#dfe8ee">km/h</div>
+    <div id="sp" style="top:36px">0</div><div style="position:absolute;left:0;width:426px;text-align:center;top:208px;font-size:23px;color:#dfe8ee">km/h</div>
     <div id="gbw"><div id="gb"></div></div>
-    <div style="position:absolute;left:0;right:0;top:240px;border-top:1px solid #2f5878"></div>
-    <div style="position:absolute;left:213px;top:241px;height:90px;border-left:1px solid #2f5878"></div>
-    <div class="ic2 sm f3" style="left:8px;top:285px"></div><div style="position:absolute;left:84px;top:247px;font-size:14px;font-weight:bold;color:#8fc9f5;letter-spacing:1px">AUTONOMIE</div>
-    <div id="au" style="position:absolute;right:262px;top:274px;font-size:40px;line-height:46px;font-weight:bold;color:#0abbef;text-align:right;white-space:nowrap">--</div><div style="position:absolute;left:166px;top:299px;width:44px;font-size:15px;line-height:16px;color:#dfe8ee">km</div>
-    <div class="ic i5" style="left:224px;top:281px"></div><div style="position:absolute;left:264px;top:247px;font-size:14px;font-weight:bold;color:#8fc9f5;letter-spacing:1px">ALTITUDINE</div>
-    <div id="al" style="position:absolute;right:64px;top:274px;font-size:40px;line-height:46px;font-weight:bold;color:#0abbef;text-align:right;white-space:nowrap">--</div><div style="position:absolute;left:364px;top:299px;width:48px;font-size:15px;line-height:16px;color:#dfe8ee">m</div></div>
+    <div style="position:absolute;left:0;right:0;top:254px;border-top:1px solid #2f5878"></div>
+    <div style="position:absolute;left:213px;top:255px;height:90px;border-left:1px solid #2f5878"></div>
+    <div class="ic2 sm f3" style="left:8px;top:299px"></div><div style="position:absolute;left:84px;top:261px;font-size:14px;font-weight:bold;color:#8fc9f5;letter-spacing:1px">AUTONOMIE</div>
+    <div id="au" style="position:absolute;right:262px;top:288px;font-size:40px;line-height:46px;font-weight:bold;color:#0abbef;text-align:right;white-space:nowrap">--</div><div style="position:absolute;left:166px;top:313px;width:44px;font-size:15px;line-height:16px;color:#dfe8ee">km</div>
+    <div class="ic i5" style="left:224px;top:295px"></div><div style="position:absolute;left:264px;top:261px;font-size:14px;font-weight:bold;color:#8fc9f5;letter-spacing:1px">ALTITUDINE</div>
+    <div id="al" style="position:absolute;right:64px;top:288px;font-size:40px;line-height:46px;font-weight:bold;color:#0abbef;text-align:right;white-space:nowrap">--</div><div style="position:absolute;left:364px;top:313px;width:48px;font-size:15px;line-height:16px;color:#dfe8ee">m</div></div>
   <div id="tb1" class="g gs tb" style="left:434px;top:68px;width:145px;height:40px" onclick="selTrip(1)"><div class="tw t1"></div></div>
   <div id="tb2" class="g tb" style="left:587px;top:68px;width:145px;height:40px" onclick="selTrip(2)"><div class="tw t2"></div></div>
   <div class="p" style="left:434px;top:116px;width:298px;height:284px">
@@ -80,7 +80,7 @@ body{background:#02050c}
 <script type="text/javascript">
 window.onerror=function(m,u,l){try{if(window.report)report('js err: '+m+' @'+l);}catch(z){}return true;};
 var B='http://10.165.237.41:8080';
-var PB=11;var TOPP=62;var LEFTP=56;
+var PB=12;var TOPP=62;var LEFTP=56;
 try{var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);}catch(e){}
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm){var qu=decodeURIComponent(qm[1]);if(/^http:\/\/(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|127\.0\.0\.1|localhost)(:\d+)?$/.test(qu))B=qu;}}catch(e){}
 function $(i){return document.getElementById(i);}

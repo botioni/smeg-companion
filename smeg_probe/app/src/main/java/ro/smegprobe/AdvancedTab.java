@@ -185,24 +185,6 @@ final class AdvancedTab {
         portal.addView(Ui.title(app, "Portal & redirect"));
         portal.addView(Ui.text(app, "Serverul/API ruleaza in aplicatia SMEG Bridge. "
                 + "Aici doar alegem ce pagina incarca unitatea.", 11.5f, Ui.MUTED, false));
-        TextView direct = Ui.buttonSoft(app, "Portal: direct de pe telefon (Bridge)", () -> {
-            String ip = app.pageIp();
-            if (ip == null) { app.toast("Nu am IP."); return; }
-            final String url = "http://" + ip + ":8080/dashboard.html?top=" + app.topOffset();
-            app.connectUnit(() -> app.pool.execute(() -> {
-                StringBuilder b = new StringBuilder();
-                b.append(app.unit.request("taskSpawn(\"tDir" + (System.currentTimeMillis() % 100000)
-                        + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", \""
-                        + url + "\", 0)", 10000)).append('\n');
-                b.append("save: ").append(app.saveDbSync("up_config").replace('\n', ' '));
-                final String txt = b.toString();
-                app.ui.post(() -> { app.showText("Portal direct", txt + "\n\nURL: " + url + "\nRedeschide Internet."); });
-            }));
-        });
-        LinearLayout.LayoutParams dirlp = new LinearLayout.LayoutParams(-1, -2);
-        dirlp.setMargins(0, Ui.dp(app, 8), 0, 0);
-        direct.setLayoutParams(dirlp);
-        portal.addView(direct);
         TextView orig = Ui.buttonSoft(app, "Portal: revino la original", this::restorePortal);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
         olp.setMargins(0, Ui.dp(app, 8), 0, 0);

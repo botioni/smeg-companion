@@ -14,6 +14,8 @@ final class AdvancedTab {
     private final MainActivity app;
     /** Trebuie sa fie egal cu PAGE_BUILD din SMEG Bridge. */
     static final int PAGE_BUILD = 88;
+    /** Trebuie sa fie egal cu UNIT_BUILD din SMEG Bridge (pagina stil unitate). */
+    static final int UNIT_BUILD = 1;
     private ScrollView root;
     private LinearLayout box;
     private TextView status;
@@ -190,6 +192,16 @@ final class AdvancedTab {
         olp.setMargins(0, Ui.dp(app, 8), 0, 0);
         orig.setLayoutParams(olp);
         portal.addView(orig);
+        final TextView styleBtn = Ui.buttonSoft(app, styleLabel(), () -> { });
+        styleBtn.setOnClickListener(v -> {
+            app.prefs.edit().putString("page_style", isUnitStyle() ? "classic" : "unit").apply();
+            styleBtn.setText(styleLabel());
+            app.toast("Stil pagina: " + (isUnitStyle() ? "Unit" : "Clasic") + ". Exporta/pune our.html din nou.");
+        });
+        LinearLayout.LayoutParams pstylp = new LinearLayout.LayoutParams(-1, -2);
+        pstylp.setMargins(0, Ui.dp(app, 8), 0, 0);
+        styleBtn.setLayoutParams(pstylp);
+        portal.addView(styleBtn);
         TextView fromStick = Ui.buttonSoft(app, "Pune our.html de pe stick (/bd0)", this::installFromStick);
         LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(-1, -2);
         fslp.setMargins(0, Ui.dp(app, 8), 0, 0);
@@ -252,6 +264,31 @@ final class AdvancedTab {
                 + "Redirectul hostAdd este doar in memoria unitatii (nu modifica fisiere). "
                 + "Notificarile cer acces special, o singura data.", 11, Ui.MUTED, false));
         box.addView(portal);
+
+        LinearLayout pan = Ui.card(app);
+        pan.addView(Ui.title(app, "Internet unitate: PAN prioritar"));
+        pan.addView(Ui.text(app, "Unitatea incearca intai Bluetooth DUN (modem) si abia apoi PAN "
+                + "(internetul telefonului), de aceea trebuie sa alegi manual. Citim cu isqlite; scriem in baza live "
+                + "si salvam cu doDbMgrSave, apoi citim inapoi ca sa verificam.", 11.5f, Ui.MUTED, false));
+        panText = Ui.text(app, "Apasa Citeste ca sa vezi valorile din unitate.", 12.5f, Ui.TEXT, false);
+        pan.addView(panText);
+        TextView panRead = Ui.buttonSoft(app, "Citeste valorile din unitate", this::readPan);
+        LinearLayout.LayoutParams pe = new LinearLayout.LayoutParams(-1, -2);
+        pe.setMargins(0, Ui.dp(app, 8), 0, 0);
+        panRead.setLayoutParams(pe);
+        pan.addView(panRead);
+        TextView panSet = Ui.buttonSoft(app, "Pune PAN primul (scrie + salveaza)", () -> confirmPan(true));
+        LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(-1, -2);
+        pa.setMargins(0, Ui.dp(app, 8), 0, 0);
+        panSet.setLayoutParams(pa);
+        pan.addView(panSet);
+        TextView panBack = Ui.buttonSoft(app, "Revino: DUN primul (scrie + salveaza)", () -> confirmPan(false));
+        LinearLayout.LayoutParams pr = new LinearLayout.LayoutParams(-1, -2);
+        pr.setMargins(0, Ui.dp(app, 8), 0, 0);
+        panBack.setLayoutParams(pr);
+        pan.addView(panBack);
+        box.addView(pan);
+
 
         LinearLayout console = Ui.card(app);
         LinearLayout chead = Ui.row(app);
@@ -800,7 +837,7 @@ final class AdvancedTab {
     private void confirmWelcome(final boolean on) {
         final String ip = Net.panIp();
         if (on && ip == null) { app.toast("Nu ai IP PAN; porneste tethering-ul."); return; }
-        final String val = on ? "http://" + ip + ":8080/dashboard.html" : "";
+        final String val = on ? "http://" + ip + ":8080" + pagePath() : "";
         new android.app.AlertDialog.Builder(app)
                 .setTitle(on ? "Pagina de start pe telefon" : "Sterge pagina de start")
                 .setMessage(on
@@ -834,7 +871,7 @@ final class AdvancedTab {
         final String ip = Net.panIp();
         if (ip == null) { app.toast("Nu ai IP PAN; porneste tethering-ul."); return; }
         app.connectUnit(() -> app.pool.execute(() -> {
-            String url = "http://" + ip + ":8080/dashboard.html?top=" + app.topOffset();
+            String url = "http://" + ip + ":8080" + pagePath() + "?top=" + app.topOffset();
             StringBuilder b = new StringBuilder();
             b.append("URL_PSA_portal = ").append(url).append('\n');
             b.append(app.unit.request("taskSpawn(\"tDir" + (System.currentTimeMillis() % 100000)
@@ -897,10 +934,107 @@ final class AdvancedTab {
         }));
     }
 
+    private TextView panText;
+    private static final String CONN_TMP = "/SYSTEM_TMP_DATA/user_data/sqlite/connectivity.sqlite";
+    private static final String CONN_USER = "/USER_DATA/user_data/sqlite/connectivity.sqlite";
+    private static final String[] DEV_LABELS = {"USB 3G", "USB WiFi", "Bluetooth DUN", "Bluetooth PAN", "USB CDC"};
+
+    /** isqlite(cale, sql) prin telnet; marcatorul ZZEND arata sfarsitul. Pe thread-ul worker. */
+    private String isql(String path, String sql) {
+        String cmd = "taskSpawn(\"tCn" + (System.currentTimeMillis() % 100000)
+                + "\", 100, 0, 30000, 0x01074ac0, \"" + path + "\", \"" + sql
+                + "; SELECT 'Z'||'ZEND'\", 0)";
+        return app.unit.requestUntil(cmd, "ZZEND", 12000);
+    }
+
+    /** Randuri device_type|priority|roaming|usability -> text citibil, ordonat dupa prioritate. */
+    private String devicesText(String out) {
+        java.util.List<int[]> rows = new java.util.ArrayList<>();
+        for (String ln : out.split("\n")) {
+            String[] p = ln.trim().split("\\|", -1);
+            if (p.length != 4) continue;
+            try {
+                rows.add(new int[]{Integer.parseInt(p[0].trim()), Integer.parseInt(p[1].trim()),
+                        Integer.parseInt(p[2].trim()), Integer.parseInt(p[3].trim())});
+            } catch (NumberFormatException ignored) { }
+        }
+        if (rows.isEmpty()) return "(nu am primit randuri) " + out.replace('\n', ' ').trim();
+        java.util.Collections.sort(rows, (a, b) -> a[1] - b[1]);
+        StringBuilder b = new StringBuilder();
+        for (int[] r : rows) {
+            b.append("  prioritate ").append(r[1]).append("  ")
+                    .append(r[0] >= 0 && r[0] < DEV_LABELS.length ? DEV_LABELS[r[0]] : "tip " + r[0])
+                    .append(r[3] == 1 ? "" : "  (dezactivat)").append('\n');
+        }
+        return b.toString();
+    }
+
+    private static final String SEL_DEV = "SELECT device_type,priority,roaming,usability FROM devices ORDER BY priority";
+
+    private void readPan() {
+        app.connectUnit(() -> app.pool.execute(() -> {
+            final String live = devicesText(isql(CONN_TMP, SEL_DEV));
+            final String saved = devicesText(isql(CONN_USER, SEL_DEV));
+            final String t = "Live (/SYSTEM_TMP_DATA):\n" + live + "Salvat (/USER_DATA):\n" + saved;
+            app.log("[pan-read] " + t.replace('\n', ' '));
+            app.ui.post(() -> { if (panText != null) panText.setText(t); });
+        }));
+    }
+
+    private void confirmPan(final boolean panFirst) {
+        new android.app.AlertDialog.Builder(app)
+                .setTitle(panFirst ? "PAN primul" : "DUN primul")
+                .setMessage("Scriu prioritatile in tabelul devices din baza connectivity live, apoi o salvez cu "
+                        + "functia oficiala a unitatii (doDbMgrSave) si citesc inapoi ca sa verific. Dupa aceea da reboot.")
+                .setPositiveButton("Scrie", (d, w) -> writePan(panFirst))
+                .setNegativeButton("Anuleaza", null)
+                .show();
+    }
+
+    private void writePan(final boolean panFirst) {
+        final String sql = panFirst
+                ? "UPDATE devices SET priority=0 WHERE device_type=3; UPDATE devices SET priority=3 WHERE device_type=2"
+                : "UPDATE devices SET priority=0 WHERE device_type=2; UPDATE devices SET priority=3 WHERE device_type=3";
+        app.connectUnit(() -> app.pool.execute(() -> {
+            StringBuilder b = new StringBuilder();
+            // scriem DOAR in copia live; salvarea in /USER_DATA o face functia oficiala doDbMgrSave
+            String w = isql(CONN_TMP, sql);
+            boolean bad = w.contains("SQL error") || w.contains("unknown symbol") || w.contains("cannot")
+                    || w.contains("not a database");
+            final String NL = System.getProperty("line.separator", "\n");
+            b.append("Scriere live: ").append(bad ? w.replace(NL, " ").trim() : "ok").append(NL);
+            String live = devicesText(isql(CONN_TMP, SEL_DEV));
+            b.append(live);
+            if (bad) {
+                b.append(NL).append("Nu am salvat nimic (scrierea a esuat).");
+            } else {
+                String sv = app.saveDbSync("connectivity");
+                b.append(NL).append("Salvare (doDbMgrSave connectivity): ")
+                        .append(sv.replace(NL, " ").trim()).append(NL);
+                b.append("Salvat (/USER_DATA):").append(NL).append(devicesText(isql(CONN_USER, SEL_DEV)));
+            }
+            final String t = b.toString();
+            app.log("[pan-write] " + t.replace(NL, " "));
+            app.ui.post(() -> {
+                if (panText != null) panText.setText(t);
+                app.showText(panFirst ? "PAN primul" : "DUN primul",
+                        t + NL + "Daca valorile salvate arata ordinea dorita, da reboot unitatii.");
+            });
+        }));
+    }
+
+    private boolean isUnitStyle() { return "unit".equals(app.prefs.getString("page_style", "classic")); }
+
+    private String styleLabel() {
+        return "Stil pagina: " + (isUnitStyle() ? "Unit (stil unitate)" : "Clasic") + "  - apasa ca sa schimbi";
+    }
+
+    private String pagePath() { return isUnitStyle() ? "/unit.html" : "/dashboard.html"; }
+
     /** Pagina locala = aceeasi pagina servita de telefon, cu API-ul pe IP fix. */
     private String localPage(String ip) {
         try {
-            java.io.InputStream in = app.getAssets().open("portal/dashboard.html");
+            java.io.InputStream in = app.getAssets().open(isUnitStyle() ? "portal/unit.html" : "portal/dashboard.html");
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
@@ -909,7 +1043,7 @@ final class AdvancedTab {
             String html = bo.toString("UTF-8");
             if (ip == null || ip.trim().isEmpty()) ip = "10.165.237.41";
             String out = html.replaceAll("var B='[^']*';", "var B='http://" + ip + ":8080';");
-            out = out.replaceAll("var PB=\\d+;", "var PB=" + PAGE_BUILD + ";");
+            out = out.replaceAll("var PB=\\d+;", "var PB=" + (isUnitStyle() ? UNIT_BUILD : PAGE_BUILD) + ";");
             out = out.replaceAll("var TOPP=\\d+;", "var TOPP=" + app.topOffset() + ";");
             out = out.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + app.leftOffset() + ";");
             out = out.replaceAll("var BOTP=\\d+;", "var BOTP=" + app.bottomOffset() + ";");

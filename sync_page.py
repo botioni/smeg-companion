@@ -21,6 +21,10 @@ STICK = ROOT / "our.html"
 STICK_DIR = ROOT / "STICK" / "our.html"
 APP = ROOT / "smeg_probe/app/src/main/assets/portal/dashboard.html"
 BRIDGE = ROOT / "smeg_probe/bridge/src/main/assets/portal/dashboard.html"
+UNIT_SRC = ROOT / "unit.html"
+UNIT_APP = ROOT / "smeg_probe/app/src/main/assets/portal/unit.html"
+UNIT_BRIDGE = ROOT / "smeg_probe/bridge/src/main/assets/portal/unit.html"
+UNIT_STICK = ROOT / "STICK" / "our_unit.html"
 PORTAL_SERVER = ROOT / "smeg_probe/bridge/src/main/java/ro/smegbridge/PortalServer.java"
 
 B_PAN = "http://10.165.237.41:8080"
@@ -45,6 +49,16 @@ def render_served(base: str) -> str:
     return s
 
 
+def unit_build() -> int:
+    m = re.search(r"UNIT_BUILD\s*=\s*(\d+)", PORTAL_SERVER.read_text(encoding="utf-8"))
+    return int(m.group(1)) if m else 0
+
+
+def render_unit_stick(base: str) -> str:
+    s = re.sub(r"var B='[^']*';", "var B='%s';" % B_PAN, base, count=1)
+    return re.sub(r"var PB=\d+;", "var PB=%d;" % unit_build(), s, count=1)
+
+
 def md5(text: str) -> str:
     return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
 
@@ -57,6 +71,11 @@ def main() -> int:
         APP: render_served(base),
         BRIDGE: render_served(base),
     }
+    if UNIT_SRC.exists():
+        ub = UNIT_SRC.read_text(encoding="utf-8")
+        targets[UNIT_APP] = render_served(ub)
+        targets[UNIT_BRIDGE] = render_served(ub)
+        targets[UNIT_STICK] = render_unit_stick(ub)
 
     if "--check" in sys.argv:
         ok = True

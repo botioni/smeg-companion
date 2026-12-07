@@ -17,6 +17,8 @@ final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
     static final int PAGE_BUILD = 88;
+    /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
+    static final int UNIT_BUILD = 1;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -296,12 +298,21 @@ final class PortalServer {
             }
             else if (path.equals("/api/diag")) body = "{\"build\":" + PAGE_BUILD
                     + ",\"page\":\"" + esc(LAST_VIEW) + "\"}";
-            else if (path.equals("/api/pageinfo")) body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\"}";
+            else if (path.equals("/api/pageinfo")) {
+                if (qp(query, "p").equals("unit")) body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\"}";
+                else body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\"}";
+            }
             else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
             else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/index.html")) {
                 boolean serve = false;
                 try { serve = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
-                if (serve) { body = page(); type = "text/html; charset=utf-8"; }
+                if (serve) { body = page(false); type = "text/html; charset=utf-8"; }
+                else { code = 404; body = "Pagina se citeste din unitate (scrisa din Companion). Pentru teste: Bridge > Serveste pagina din telefon."; type = "text/plain; charset=utf-8"; }
+            }
+            else if (path.equals("/unit.html")) {
+                boolean serveU = false;
+                try { serveU = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
+                if (serveU) { body = page(true); type = "text/html; charset=utf-8"; }
                 else { code = 404; body = "Pagina se citeste din unitate (scrisa din Companion). Pentru teste: Bridge > Serveste pagina din telefon."; type = "text/plain; charset=utf-8"; }
             }
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
@@ -331,15 +342,19 @@ final class PortalServer {
         return "";
     }
 
-    private static String page() {
+    private static String page(boolean unit) {
         String s = null;
-        String src = "";
-        try { src = Bt.prefs(ctx).getString("page_url", ""); } catch (Exception ignored) { }
-        if (src != null && src.length() > 8) {
-            s = fetch(src);
+        if (unit) {
+            s = asset("portal/unit.html");
+        } else {
+            String src = "";
+            try { src = Bt.prefs(ctx).getString("page_url", ""); } catch (Exception ignored) { }
+            if (src != null && src.length() > 8) {
+                s = fetch(src);
+            }
+            if (s == null) s = pageFile();
+            if (s == null) s = asset("portal/dashboard.html");
         }
-        if (s == null) s = pageFile();
-        if (s == null) s = asset("portal/dashboard.html");
         int t = 60, l = 56, bo = 32, r = 32;
         try {
             android.content.SharedPreferences p = Bt.prefs(ctx);
@@ -353,7 +368,7 @@ final class PortalServer {
         s = s.replace("var LEFTP=56;", "var LEFTP=" + l + ";");
         s = s.replace("var BOTP=32;", "var BOTP=" + bo + ";");
         s = s.replace("var RIGHTP=32;", "var RIGHTP=" + r + ";");
-        s = s.replace("var PB=0;", "var PB=" + PAGE_BUILD + ";");
+        s = s.replace("var PB=0;", "var PB=" + (unit ? UNIT_BUILD : PAGE_BUILD) + ";");
         PAGE_HASH = Integer.toHexString(s.hashCode());
         boolean live = false;
         try { live = Bt.prefs(ctx).getString("page_url", "").length() > 8; } catch (Exception ignored) { }

@@ -16,7 +16,7 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 76;
+    static final int PAGE_BUILD = 79;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -120,7 +120,9 @@ final class PortalServer {
             String type = "application/json; charset=utf-8";
             int code = 200;
             if (path.equals("/api/notifications")) {
-                String nj = NotifService.json();
+                String vq = qp(query, "v");
+                String nj = (!vq.isEmpty() && vq.equals(String.valueOf(NotifService.version())))
+                        ? "{\"same\":1,\"v\":" + NotifService.version() + "}" : NotifService.json();
                 String sj = statusJson();
                 if (nj.endsWith("}") && sj.startsWith("{"))
                     body = nj.substring(0, nj.length() - 1) + "," + sj.substring(1);
@@ -133,6 +135,24 @@ final class PortalServer {
                 if (ic != null && ic.length > 0) {
                     raw = ic; body = ""; type = "image/png"; cache = "max-age=86400";
                 } else { code = 404; body = "no icon"; type = "text/plain; charset=utf-8"; }
+            }
+            else if (path.equals("/api/icon64")) {
+                String pk = qp(query, "p");
+                try { pk = java.net.URLDecoder.decode(pk, "UTF-8"); } catch (Exception ignored) { }
+                byte[] ic = pk.matches("[A-Za-z0-9._]{1,120}") ? AppIcon.png(ctx, pk) : null;
+                if (ic != null && ic.length > 0) {
+                    body = "data:image/png;base64," + android.util.Base64.encodeToString(ic, android.util.Base64.NO_WRAP);
+                    type = "text/plain; charset=utf-8"; cache = "max-age=86400";
+                } else { code = 404; body = "no icon"; type = "text/plain; charset=utf-8"; }
+            }
+            else if (path.equals("/api/servepage")) {
+                String on = qp(query, "on");
+                if (on.equals("1") || on.equals("0")) {
+                    try { Bt.prefs(ctx).edit().putBoolean("serve_page", on.equals("1")).apply(); } catch (Exception ignored) { }
+                }
+                boolean cur = false;
+                try { cur = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
+                body = "{\"serve\":" + cur + "}";
             }
             else if (path.equals("/api/status")) body = statusJson();
             else if (path.equals("/api/commands")) body = commandsJson();
@@ -248,7 +268,10 @@ final class PortalServer {
             else if (path.equals("/api/pageinfo")) body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\"}";
             else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
             else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/index.html")) {
-                body = page(); type = "text/html; charset=utf-8";
+                boolean serve = false;
+                try { serve = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
+                if (serve) { body = page(); type = "text/html; charset=utf-8"; }
+                else { code = 404; body = "Pagina se citeste din unitate (scrisa din Companion). Pentru teste: Bridge > Serveste pagina din telefon."; type = "text/plain; charset=utf-8"; }
             }
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
             else { code = 404; body = "not found"; type = "text/plain; charset=utf-8"; }
@@ -266,6 +289,15 @@ final class PortalServer {
             out.write(bytes);
             out.flush();
         } catch (Exception ignored) { }
+    }
+
+    private static String qp(String q, String k) {
+        if (q == null) return "";
+        for (String p : q.split("&")) {
+            int i = p.indexOf('=');
+            if (i > 0 && p.substring(0, i).equals(k)) return p.substring(i + 1);
+        }
+        return "";
     }
 
     private static String page() {

@@ -21,18 +21,22 @@ public class NotifService extends NotificationListenerService {
     private static final Object LOCK = new Object();
     private static final List<Item> ITEMS = new ArrayList<>();
     private static volatile boolean connected;
+    private static volatile int ver = 1;
+
+    static int version() { return ver; }
 
     static boolean isConnected() { return connected; }
 
     @Override public void onListenerConnected() {
         connected = true;
+        ver++;
         try {
             StatusBarNotification[] active = getActiveNotifications();
             if (active != null) for (StatusBarNotification sbn : active) add(sbn);
         } catch (Exception ignored) { }
     }
 
-    @Override public void onListenerDisconnected() { connected = false; }
+    @Override public void onListenerDisconnected() { connected = false; ver++; }
 
     @Override public void onNotificationPosted(StatusBarNotification sbn) { add(sbn); }
 
@@ -43,7 +47,7 @@ public class NotifService extends NotificationListenerService {
         if (key == null) return;
         synchronized (LOCK) {
             for (int i = 0; i < ITEMS.size(); i++) {
-                if (key.equals(ITEMS.get(i).key)) { ITEMS.remove(i); break; }
+                if (key.equals(ITEMS.get(i).key)) { ITEMS.remove(i); ver++; break; }
             }
         }
     }
@@ -95,6 +99,7 @@ public class NotifService extends NotificationListenerService {
                 }
                 ITEMS.add(0, it);
                 while (ITEMS.size() > 25) ITEMS.remove(ITEMS.size() - 1);
+                ver++;
             }
         } catch (Exception ignored) { }
     }
@@ -158,6 +163,7 @@ public class NotifService extends NotificationListenerService {
         JSONArray arr = new JSONArray();
         try {
             o.put("enabled", connected);
+            o.put("v", ver);
             synchronized (LOCK) {
                 for (Item it : ITEMS) {
                     JSONObject j = new JSONObject();

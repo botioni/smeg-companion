@@ -144,6 +144,16 @@ public class MainActivity extends Activity {
             toast(on ? "Shell activ" : "Shell oprit");
         });
         root.addView(shSw);
+        android.widget.Switch pgSw = new android.widget.Switch(this);
+        pgSw.setText("Serveste pagina din telefon (doar teste)");
+        pgSw.setTextColor(TEXT);
+        pgSw.setTextSize(13);
+        pgSw.setChecked(Bt.prefs(this).getBoolean("serve_page", false));
+        pgSw.setOnCheckedChangeListener((btn, on) -> {
+            Bt.prefs(this).edit().putBoolean("serve_page", on).apply();
+            toast(on ? "Pagina servita din telefon" : "Pagina doar din unitate");
+        });
+        root.addView(pgSw);
         root.addView(button("Unitate Bluetooth (ce declanseaza)", false, this::pickBluetooth), lp(6, 4));
         root.addView(button("Offset pagina (sus / stanga)", false, this::editOffset), lp(6, 4));
         root.addView(button("Sursa paginii (URL live, gol = din APK)", false, () -> {

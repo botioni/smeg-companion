@@ -29,8 +29,8 @@ body{background:#02050c}
 #adr{position:absolute;left:54px;top:9px;width:372px;font-size:25px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #adr2{position:absolute;left:54px;top:35px;width:372px;font-size:16px;line-height:18px;color:#7fbbe8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bdg{position:absolute;left:40px;top:8px;min-width:16px;height:16px;line-height:16px;text-align:center;font-size:13px;background:#ff8a1f;color:#fff;display:none;padding:0 2px}
-#bat{position:absolute;left:580px;top:13px;width:18px;height:30px;border:2px solid #fff;-webkit-border-radius:3px;border-radius:3px;overflow:hidden}
-#bn{position:absolute;left:588px;top:9px;width:6px;height:3px;background:#fff;-webkit-border-radius:2px;border-radius:2px}
+#bat{position:absolute;left:652px;top:13px;width:18px;height:30px;border:2px solid #fff;-webkit-border-radius:3px;border-radius:3px;overflow:hidden}
+#bn{position:absolute;left:660px;top:9px;width:6px;height:3px;background:#fff;-webkit-border-radius:2px;border-radius:2px}
 #bf{position:absolute;left:2px;bottom:2px;width:14px;height:0;background:#37d67a;-webkit-border-radius:1px;border-radius:1px}
 #bp{display:none}
 .sg{position:absolute;top:0;width:7px;background:#35506e}
@@ -54,11 +54,11 @@ body{background:#02050c}
 <div id="w">
   <div class="p" style="left:0;top:0;width:732px;height:60px">
     <div class="ic i1" style="left:12px;top:14px"></div><div id="adr">--</div><div id="adr2"></div>
-    <div style="position:absolute;left:660px;top:0;width:64px;height:62px" onclick="openN()"><div id="bl" class="ic i0" style="left:16px;top:14px"></div><div id="bdg">0</div></div>
+    <div style="position:absolute;left:540px;top:0;width:64px;height:62px" onclick="openN()"><div id="bl" class="ic i0" style="left:16px;top:14px"></div><div id="bdg">0</div></div>
     <div id="bat"><div id="bf"></div><div id="bp">--</div></div><div id="bn"></div>
-    <div class="sg" id="s1" style="left:612px;top:38px;height:8px"></div><div class="sg" id="s2" style="left:621px;top:32px;height:14px"></div><div class="sg" id="s3" style="left:630px;top:24px;height:22px"></div><div class="sg" id="s4" style="left:639px;top:16px;height:30px;width:5px"></div>
-    <div id="od" style="position:absolute;left:652px;top:26px;width:8px;height:8px;background:#ff5c5c;-webkit-border-radius:4px"></div>
-    <div id="xb" class="xx" style="left:676px;top:29px;width:48px"></div>
+    <div class="sg" id="s1" style="left:600px;top:38px;height:8px"></div><div class="sg" id="s2" style="left:609px;top:32px;height:14px"></div><div class="sg" id="s3" style="left:618px;top:24px;height:22px"></div><div class="sg" id="s4" style="left:627px;top:16px;height:30px;width:5px"></div>
+    <div id="od" style="position:absolute;left:638px;top:26px;width:8px;height:8px;background:#ff5c5c;-webkit-border-radius:4px"></div>
+    <div id="xb" class="xx" style="left:544px;top:29px;width:48px"></div>
   </div>
   <div class="p" style="left:0;top:68px;width:426px;height:332px"><div class="hd">VITEZA</div><div class="ic i3" style="left:14px;top:4px"></div>
     <div id="sp" style="top:36px">0</div><div style="position:absolute;left:0;width:426px;text-align:center;top:206px;font-size:24px;color:#dfe8ee">km/h</div>
@@ -80,7 +80,7 @@ body{background:#02050c}
 <script type="text/javascript">
 window.onerror=function(m,u,l){try{if(window.report)report('js err: '+m+' @'+l);}catch(z){}return true;};
 var B='http://10.165.237.41:8080';
-var PB=8;var TOPP=62;var LEFTP=56;
+var PB=9;var TOPP=62;var LEFTP=56;
 try{var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);}catch(e){}
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm){var qu=decodeURIComponent(qm[1]);if(/^http:\/\/(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|127\.0\.0\.1|localhost)(:\d+)?$/.test(qu))B=qu;}}catch(e){}
 function $(i){return document.getElementById(i);}

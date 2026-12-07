@@ -320,7 +320,7 @@ function checkUpdate(){
     x.onreadystatechange=function(){
       if(x.readyState!=4||x.status!=200)return;
       var o;try{o=pj(x.responseText);}catch(e){return;}
-      if(o&&o.build&&o.build>PB){
+      if(o&&o.build&&o.build>PB&&o.serve){
         UPDONE=true;
         try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
       }
@@ -654,7 +654,7 @@ try{
       if(chk.readyState!=4)return;
       var o=null;
       try{o=pj(chk.responseText);}catch(e){}
-      if(o && o.build && o.build>PB){
+      if(o && o.build && o.build>PB && o.serve){
         try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
       }
     };

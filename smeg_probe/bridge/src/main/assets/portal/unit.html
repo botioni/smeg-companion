@@ -274,7 +274,7 @@ function checkUpdate(){
     x.onreadystatechange=function(){
       if(x.readyState!=4||x.status!=200)return;
       var o;try{o=pj(x.responseText);}catch(e){return;}
-      if(o&&o.build&&o.build>PB){UPDONE=true;try{location.replace(B+(o.url||'/unit.html'));}catch(e){}}
+      if(o&&o.build&&o.build>PB&&o.serve){UPDONE=true;try{location.replace(B+(o.url||'/unit.html'));}catch(e){}}
     };
     x.send(null);
   }catch(e){}

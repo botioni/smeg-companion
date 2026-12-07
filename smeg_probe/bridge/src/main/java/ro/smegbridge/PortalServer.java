@@ -16,9 +16,9 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 88;
+    static final int PAGE_BUILD = 89;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
-    static final int UNIT_BUILD = 2;
+    static final int UNIT_BUILD = 3;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -299,8 +299,12 @@ final class PortalServer {
             else if (path.equals("/api/diag")) body = "{\"build\":" + PAGE_BUILD
                     + ",\"page\":\"" + esc(LAST_VIEW) + "\"}";
             else if (path.equals("/api/pageinfo")) {
-                if (qp(query, "p").equals("unit")) body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\"}";
-                else body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\"}";
+                boolean serve = false;
+                try { serve = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
+                if (qp(query, "p").equals("unit"))
+                    body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\",\"serve\":" + serve + "}";
+                else
+                    body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\",\"serve\":" + serve + "}";
             }
             else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
             else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/index.html")) {

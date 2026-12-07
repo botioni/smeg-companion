@@ -128,7 +128,7 @@ var TOPP=62;
 var LEFTP=56;
 var BOTP=16;
 var RIGHTP=10;
-var PB=88;
+var PB=89;
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm)B=decodeURIComponent(qm[1]);
 var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);
 var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);
@@ -320,7 +320,7 @@ function checkUpdate(){
     x.onreadystatechange=function(){
       if(x.readyState!=4||x.status!=200)return;
       var o;try{o=pj(x.responseText);}catch(e){return;}
-      if(o&&o.build&&o.build>PB){
+      if(o&&o.build&&o.build>PB&&o.serve){
         UPDONE=true;
         try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
       }
@@ -654,7 +654,7 @@ try{
       if(chk.readyState!=4)return;
       var o=null;
       try{o=pj(chk.responseText);}catch(e){}
-      if(o && o.build && o.build>PB){
+      if(o && o.build && o.build>PB && o.serve){
         try{location.replace(B+(o.url||'/dashboard.html'));}catch(e){}
       }
     };

@@ -57,7 +57,7 @@ html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,
 .off{background:#3b1518;color:#ff8a8a}
 .tbl{width:100%;border-collapse:collapse;table-layout:fixed}.tbl td{padding:6px 8px;border-top:1px solid #16324a;font-size:16px}.tbl td.k{color:#8cc6f0;width:46%}.tbl td.v{text-align:right;font-weight:bold;overflow:hidden;white-space:nowrap;color:#ffffff}.m{color:#7fa3c0;font-size:13.5px;padding:6px}
 .msg{font-size:11px;color:#37d67a;padding:6px 10px;min-height:12px}
-#n{overflow-y:auto;overflow-x:hidden;padding-right:2px;height:100%}
+#n{overflow:hidden;padding-right:2px;height:100%}
 #n::-webkit-scrollbar{width:0;height:0;display:none}
 .mo{position:absolute;left:50%;margin-left:-15px;width:30px;height:18px;-webkit-border-radius:9px;border-radius:9px;background:#1d5fbf;opacity:.85;color:#fff;text-align:center;font-size:10px;line-height:18px;display:none;z-index:5}
 #mdn{bottom:8px;width:132px;margin-left:-66px;height:22px;line-height:22px;-webkit-border-radius:11px;border-radius:11px;font-size:13px;font-weight:bold;background:#1d5fbf;opacity:.92}
@@ -92,7 +92,7 @@ html,body{margin:0;padding:0;background:#060f18;color:#e8f2fb;font-family:Arial,
 <div id="dbg" onclick="dbgToggle()" style="display:none;position:absolute;left:0;top:0;right:0;bottom:0;background:#000;color:#9fe;font:11px monospace;padding:8px;overflow:auto;z-index:200"></div>
 <div id="wrap">
   <div id="left" class="card">
-    <div class="hd"><span class="dot" id="dot"></span><i class="ic i-bell" style="margin-right:6px"></i>NOTIFICARI<span class="r" id="ph"><span class="bat"><i id="bfill"></i><em id="bp">--</em></span><span class="sig"><b id="s1"></b><b id="s2"></b><b id="s3"></b><b id="s4"></b></span></span></div>
+    <div class="hd"><span class="dot" id="dot"></span><i class="ic i-bell" style="margin-right:6px"></i>NOTIFICARI<span id="cn" style="display:inline-block;margin-left:10px;color:#f5c542;font-weight:bold"></span><span class="r" id="ph"><span class="bat"><i id="bfill"></i><em id="bp">--</em></span><span class="sig"><b id="s1"></b><b id="s2"></b><b id="s3"></b><b id="s4"></b></span></span></div>
     <div id="mup" class="mo">&#9650;</div><div id="mdn" class="mo"></div>
     <div class="bd"><div id="n" class="m"><div style="text-align:center;padding-top:40px;color:#7fa3c0">Se conecteaza la telefon...</div></div></div>
   </div>
@@ -243,9 +243,26 @@ function fitBody(){
   var h=H-TOPP-BOTP-((hd&&hd.offsetHeight)||32)-18;
   if(h<80)h=80;
   bd.style.height=h+'px';
+  var ns=document.getElementById('n');if(ns)ns.style.height=(h-24)+'px';
   bd.style.overflow='hidden';
   var n=$('n');if(n){n.style.height=h+'px';}
   updMore();
+}
+function fitList(){
+  var b=$('n');if(!b)return;
+  b.style.overflow='hidden';
+  var guard=0;
+  while(b.scrollHeight>b.clientHeight+1&&guard++<60){
+    var its=kids(b,'it');
+    if(its.length<=1)break;
+    b.removeChild(its[its.length-1]);
+  }
+  var total=(window.N&&N.length)||0;
+  var shown=kids(b,'it').length;
+  var cn=$('cn');
+  if(cn)cn.innerHTML=(total>shown&&shown>0)?('&nbsp;&nbsp;+'+(total-shown)):'';
+  var dn=$('mdn');if(dn)dn.style.display='none';
+  var up=$('mup');if(up)up.style.display='none';
 }
 function updMore(){
   var b=$('n'),dn=$('mdn'),up=$('mup');if(!b||!dn||!up)return;
@@ -576,7 +593,7 @@ function nt(){
           +'<div class=tx>'+(ti?'<b>'+e(ti)+'</b> ':'')+e(a[i].text||'')+'</div></div>';
       }
       N=a;
-      if(h!==lastN){var bx=$('n'),st=bx.scrollTop;bx.innerHTML=h;lastN=h;fitBody();bx.scrollTop=st;updMore();}
+      if(h!==lastN){var bx=$('n');bx.innerHTML=h;lastN=h;fitBody();fitList();}
     };
     x.send(null);
   }catch(z){offline();}

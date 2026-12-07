@@ -213,6 +213,19 @@ final class AdvancedTab {
         fslp.setMargins(0, Ui.dp(app, 8), 0, 0);
         fromStick.setLayoutParams(fslp);
         portal.addView(fromStick);
+        TextView pushPage = Ui.buttonSoft(app, "Scrie pagina in unitate (din telefon)", () -> {
+            new android.app.AlertDialog.Builder(app)
+                    .setTitle("Scrie pagina in unitate?")
+                    .setMessage("Se suprascrie /USER_DATA/internet_user/our.html cu pagina din telefon "
+                            + "si se seteaza portalul pe ea (URL_PSA_portal).\n\nDupa aceea redeschide Internet.")
+                    .setPositiveButton("Da, scrie", (d, w) -> replacePortal())
+                    .setNegativeButton("Nu", null)
+                    .show();
+        });
+        LinearLayout.LayoutParams pplp = new LinearLayout.LayoutParams(-1, -2);
+        pplp.setMargins(0, Ui.dp(app, 8), 0, 0);
+        pushPage.setLayoutParams(pplp);
+        portal.addView(pushPage);
         TextView exportStick = Ui.buttonSoft(app, "Exporta our.html pe USB (din telefon)", () -> {
             String ip = app.pageIp();
             if (ip == null) { app.toast("Nu am IP; porneste tethering-ul."); return; }

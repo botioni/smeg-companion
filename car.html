@@ -534,8 +534,8 @@ function commands(){
           var la=parseFloat(c.lat),lo=parseFloat(c.lng);
           if(isNaN(la)||isNaN(lo)){if(m)m.innerHTML='Navigare: coordonate invalide';report('nav '+c.id+' bad coords '+c.lat+','+c.lng);continue;}
           if(m)m.innerHTML='Navigare: trimit '+la+', '+lo+' ...';
-          report('nav '+c.id+' call '+la+','+lo+' type='+(typeof jb.LaunchGuidance));
-          var rv=jb.LaunchGuidance(la,lo);
+          report('nav '+c.id+' call lon='+lo+' lat='+la+' type='+(typeof jb.LaunchGuidance));
+          var rv=jb.LaunchGuidance(lo,la);
           if(m)m.innerHTML='Navigare: cerere trimisa catre '+e(c.label||la+', '+lo)+(rv===undefined?'':' ('+e(rv)+')');
           report('nav '+c.id+' done ret='+rv);
         }catch(z){

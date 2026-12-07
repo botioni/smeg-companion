@@ -528,6 +528,11 @@ public class MainActivity extends Activity {
 
     /** Scrie un fisier text pe un stick USB ales de utilizator (SAF). */
     void exportToStick(String name, String content) {
+        if (content == null || content.length() < 1000) {
+            toast("Pagina e goala (" + (content == null ? 0 : content.length()) + " B) - nu scriu pe stick.");
+            log("[usb] refuzat: continut " + (content == null ? 0 : content.length()) + " B");
+            return;
+        }
         pendingName = name;
         pendingContent = content;
         try {

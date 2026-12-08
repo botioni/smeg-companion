@@ -18,7 +18,7 @@ final class PortalServer {
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
     static final int PAGE_BUILD = 89;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
-    static final int UNIT_BUILD = 17;
+    static final int UNIT_BUILD = 18;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -130,7 +130,7 @@ final class PortalServer {
             }
             else if (path.equals("/api/notifications")) {
                 String vq = qp(query, "v");
-                String nj = qp(query, "c").equals("1") ? NotifService.summaryJson(ip(qp(query, "l"), -1))
+                String nj = qp(query, "c").equals("1") ? withCmds(NotifService.summaryJson(ip(qp(query, "l"), -1)))
                         : (!vq.isEmpty() && vq.equals(String.valueOf(NotifService.version())))
                         ? "{\"same\":1,\"v\":" + NotifService.version() + "}" : NotifService.json();
                 String sj = statusJson();
@@ -342,6 +342,11 @@ final class PortalServer {
             out.write(bytes);
             out.flush();
         } catch (Exception ignored) { }
+    }
+
+    /** Adauga comenzile de navigare in raspunsul de poll (o singura cerere in loc de doua). */
+    private static String withCmds(String j) {
+        return j.endsWith("}") ? j.substring(0, j.length() - 1) + ",\"cmd\":" + commandsJson() + "}" : j;
     }
 
     private static int ip(String v, int d) {

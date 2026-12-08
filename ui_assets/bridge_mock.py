@@ -70,7 +70,7 @@ class H(BaseHTTPRequestHandler):
             self.send(200, (ASSETS / "unit.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         elif p == "/api/notifications" and q.get("c") == ["1"]:
             L = cur(); last = int(q.get("l", ["-1"])[0])
-            d = {"enabled": True, "battery": 78, "signal": 3, "v": 1, "count": len(L), "ls": L[0]["id"]}
+            d = {"enabled": True, "battery": 78, "signal": 3, "v": 1, "count": len(L), "ls": L[0]["id"], "cmd": []}
             if last >= 0 and L[0]["id"] > last:
                 d["nw"] = brief(L[0])
             self.send(200, json.dumps(d))

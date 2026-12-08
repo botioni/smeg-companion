@@ -39,7 +39,7 @@ body{background:#02050c}
 #gbw{position:absolute;left:16px;right:16px;top:226px;height:8px;background:#26364d}
 #gb{height:8px;width:0;background:#0abbef}
 .xx{position:absolute;height:3px;background:#ff5c5c;display:none;-webkit-transform:rotate(-45deg)}
-#ovl{display:none;position:absolute;left:0;top:0;width:800px;height:480px;background:rgba(2,5,12,0.72);z-index:9}
+#ovl{display:none;position:absolute;left:0;top:0;width:800px;height:480px;background:#020510;z-index:9}
 ::-webkit-scrollbar{width:0;height:0;display:none}
 .nb{overflow:hidden}::-webkit-scrollbar{width:0;height:0;display:none}
 #ovp{position:absolute;left:70px;top:58px;width:660px;height:364px;overflow:hidden;border:2px solid #3c7fa8}
@@ -169,7 +169,7 @@ function nt(){
       if(x.status!=200){netFail();return;}netOk();
       var o;try{o=pj(x.responseText);}catch(q){return;}
       if(gate('ph',55000))phone(o);
-      TOT=o.count||0;badge(TOT);
+      TOT=o.count||0;badge(TOT);if(o.cmd&&o.cmd.length)runCmds(o.cmd);
       if(o.ls!==undefined){if(o.nw&&LS>=0&&$('ovl').style.display!=='block')nToast(o.nw);LS=o.ls;}};
     x.send(null);}catch(z){netFail();}
 }
@@ -256,6 +256,7 @@ function reportPos(){
 }
 var LASTNM='';
 function nmea(){
+  if(HAVEADR&&C.al!==undefined&&C.al!=='--')return;
   if(skipNet()||!gate('nm',6000))return;
   var x;try{x=mkXHR();}catch(e){return;}if(!x)return;
   try{
@@ -284,15 +285,8 @@ function phoneStatus(){
     x.send(null);
   }catch(z){}
 }
-function commands(){
-  if(skipNet()||!gate('cm',6000))return;
-  var x;try{x=mkXHR();}catch(z){return;}if(!x)return;
-  try{
-    x.open('GET',B+'/api/commands?t='+(new Date()).getTime(),true);try{x.timeout=3000;}catch(z){}
-    x.onreadystatechange=function(){
-      if(x.readyState!=4)return;BZ.cm=0;x.onreadystatechange=nop;if(x.status!=200)return;
-      var a;try{a=pj(x.responseText);}catch(q){return;}
-      if(!a||!a.length)return;
+function runCmds(a){
+  if(!a||!a.length)return;
       for(var i=0;i<a.length;i++){
         var c=a[i];
         /* confirmam inainte de apel: daca apelul blocheaza sau pica, comanda nu se relanseaza la infinit */
@@ -309,10 +303,7 @@ function commands(){
           toast('Navigare: cerere trimisa'+(c.label?' catre '+c.label:'')+(rv===undefined?'':' ('+rv+')'));
           report('nav '+c.id+' done ret='+rv);
         }catch(z){toast('Navigare: eroare '+z);report('nav '+c.id+' err '+z);}
-      }
-    };
-    x.send(null);
-  }catch(z){}
+  }
 }
 var UPDONE=false;
 function checkUpdate(){
@@ -348,7 +339,7 @@ function fitPage(){
 }
 try{if(location.protocol!=='file:'){var vx=mkXHR();vx.open('GET',B+'/api/viewport?w='+window.innerWidth+'&h='+window.innerHeight+'&sw='+(screen.width||0)+'&sh='+(screen.height||0)+'&ua='+encodeURIComponent(navigator.userAgent||''),true);vx.send(null);}}catch(e){}
 try{fitPage();setTimeout(fitPage,150);setTimeout(fitPage,700);setTimeout(fitPage,2200);window.scrollTo(0,0);window.onresize=fitPage;}catch(e){}
-setOff(true);carFast();carSlow();nt();phoneStatus();
+setOff(true);carFast();carSlow();nt();
 setTimeout(reportPos,4000);
 setTimeout(function(){if(!gotApi)setOff(true);},6000);
 var tk=0;
@@ -357,10 +348,8 @@ setInterval(function(){
   carFast();
   if(tk%15===0)carSlow();
   if(tk%15===0)nt();
-  if(tk%60===3)phoneStatus();
   if(tk%30===2)nmea();
   if(tk%30===4)reportPos();
-  if(tk%15===6)commands();
   if(tk%30===0)checkUpdate();
 },1000);
 </script>

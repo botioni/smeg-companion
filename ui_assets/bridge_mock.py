@@ -45,6 +45,8 @@ class H(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         if p in ("/dashboard.html", "/", "/index.html"):
             self.send(200, (ASSETS / "dashboard.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
+        elif p in ("/before.html", "/after.html"):
+            self.send(200, (Path(__file__).parent / ("_" + p[1:])).read_text(encoding="utf-8"), "text/html; charset=utf-8")
         elif p == "/unit.html":
             self.send(200, (ASSETS / "unit.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         elif p == "/api/notifications":

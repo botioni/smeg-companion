@@ -202,6 +202,16 @@ final class AdvancedTab {
         pstylp.setMargins(0, Ui.dp(app, 8), 0, 0);
         styleBtn.setLayoutParams(pstylp);
         portal.addView(styleBtn);
+        final TextView wideBtn = Ui.buttonSoft(app, wideLabel(), () -> { });
+        wideBtn.setOnClickListener(v -> {
+            app.prefs.edit().putBoolean("page_wide", !isWide()).apply();
+            wideBtn.setText(wideLabel());
+            app.toast("Layout: " + (isWide() ? "LAT" : "NORMAL") + ". Exporta our.html din nou.");
+        });
+        LinearLayout.LayoutParams wdlp = new LinearLayout.LayoutParams(-1, -2);
+        wdlp.setMargins(0, Ui.dp(app, 8), 0, 0);
+        wideBtn.setLayoutParams(wdlp);
+        portal.addView(wideBtn);
         TextView fromStick = Ui.buttonSoft(app, "Pune our.html de pe stick (/bd0)", this::installFromStick);
         LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(-1, -2);
         fslp.setMargins(0, Ui.dp(app, 8), 0, 0);
@@ -1029,6 +1039,12 @@ final class AdvancedTab {
         return "Stil pagina: " + (isUnitStyle() ? "Unit (stil unitate)" : "Clasic") + "  - apasa ca sa schimbi";
     }
 
+    private boolean isWide() { return app.prefs.getBoolean("page_wide", false); }
+
+    private String wideLabel() {
+        return "Layout unit: " + (isWide() ? "LAT (x=8, cu butonul din stanga)" : "NORMAL (x=56)") + "  - apasa ca sa schimbi";
+    }
+
     private String pagePath() { return isUnitStyle() ? "/unit.html" : "/dashboard.html"; }
 
     /** Pagina locala = aceeasi pagina servita de telefon, cu API-ul pe IP fix. */
@@ -1048,6 +1064,7 @@ final class AdvancedTab {
             out = out.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + app.leftOffset() + ";");
             out = out.replaceAll("var BOTP=\\d+;", "var BOTP=" + app.bottomOffset() + ";");
             out = out.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + app.rightOffset() + ";");
+            if (isUnitStyle() && isWide()) out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
             return out;
         } catch (Exception e) {
             return "<html><body>Eroare pagina: " + e + "</body></html>";

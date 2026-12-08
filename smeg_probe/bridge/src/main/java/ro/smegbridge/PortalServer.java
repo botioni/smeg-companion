@@ -18,7 +18,7 @@ final class PortalServer {
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
     static final int PAGE_BUILD = 89;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
-    static final int UNIT_BUILD = 14;
+    static final int UNIT_BUILD = 15;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -310,13 +310,13 @@ final class PortalServer {
             else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/index.html")) {
                 boolean serve = false;
                 try { serve = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
-                if (serve) { body = page(false); type = "text/html; charset=utf-8"; }
+                if (serve) { body = page(false, false); type = "text/html; charset=utf-8"; }
                 else { code = 404; body = "Pagina se citeste din unitate (scrisa din Companion). Pentru teste: Bridge > Serveste pagina din telefon."; type = "text/plain; charset=utf-8"; }
             }
             else if (path.equals("/unit.html")) {
                 boolean serveU = false;
                 try { serveU = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
-                if (serveU) { body = page(true); type = "text/html; charset=utf-8"; }
+                if (serveU) { body = page(true, qp(query, "wide").equals("1")); type = "text/html; charset=utf-8"; }
                 else { code = 404; body = "Pagina se citeste din unitate (scrisa din Companion). Pentru teste: Bridge > Serveste pagina din telefon."; type = "text/plain; charset=utf-8"; }
             }
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
@@ -346,7 +346,7 @@ final class PortalServer {
         return "";
     }
 
-    private static String page(boolean unit) {
+    private static String page(boolean unit, boolean wide) {
         String s = null;
         if (unit) {
             s = asset("portal/unit.html");
@@ -373,6 +373,7 @@ final class PortalServer {
         s = s.replace("var BOTP=32;", "var BOTP=" + bo + ";");
         s = s.replace("var RIGHTP=32;", "var RIGHTP=" + r + ";");
         s = s.replace("var PB=0;", "var PB=" + (unit ? UNIT_BUILD : PAGE_BUILD) + ";");
+        if (unit && wide) s = WideLayout.apply(s).replace("var WIDE=0;", "var WIDE=1;");
         PAGE_HASH = Integer.toHexString(s.hashCode());
         boolean live = false;
         try { live = Bt.prefs(ctx).getString("page_url", "").length() > 8; } catch (Exception ignored) { }

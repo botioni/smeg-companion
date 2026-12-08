@@ -128,14 +128,16 @@ function carFast(){
 function f1(v){var n=parseFloat(v);if(isNaN(n)||n<0)return '--';return n>=100?String(Math.round(n)):(Math.round(n*10)/10).toFixed(1);}
 var TRIP=1;
 function selTrip(n){TRIP=n;var a=$('tb1'),b=$('tb2');if(a)a.className=(n===1)?'g gs tb':'g tb';if(b)b.className=(n===2)?'g gs tb':'g tb';C.c='';C.k='';C.a='';try{carSlow();}catch(z){}}
+var UNITC='';
 function carSlow(){
   var g=ob('GetCar');if(!g)return;
   try{var am=Math.round(parseFloat(g.Autonomy()));var at=isNaN(am)?'--':String(am);set('au',at);var ae=$('au');if(ae){var fs=at.length>=4?'33px':'40px';if(ae.style.fontSize!==fs)ae.style.fontSize=fs;}}catch(x){}
-  var un='l/100';try{var gu=ob('GetUnits');if(gu){var uc=clean(gu.Consumption());if(uc)un=uc;}}catch(z){}
+  var un=UNITC;if(!un){un='l/100';try{var gu=ob('GetUnits');if(gu){var uc=clean(gu.Consumption());if(uc){un=uc;UNITC=uc;}}}catch(z){}}
   try{var tt=ob('GetCarTrip'+TRIP);if(tt){var cs=parseFloat(tt.Consumption()),av=parseFloat(tt.AverageSpeed());
     set('c',(isNaN(cs)||cs<=0)?'--':cs.toFixed(1));set('u',un);set('k',f1(tt.Mileage()));set('a',(isNaN(av)||av<=0)?'--':Math.round(av));}}catch(x){}
-  try{var p0=ob('GetCurrentPosition');if(p0){var alv=p0.Altitude();set('al',(alv===undefined||alv===null||isNaN(parseFloat(alv))||parseFloat(alv)===0)?'--':Math.round(parseFloat(alv)));}}catch(x){}
-  try{var p=ob('GetCurrentPosition');if(p){var st=clean(p.Street()),tw=clean(p.Town());
+  var p=null;try{p=ob('GetCurrentPosition');}catch(x){}
+  try{var p0=p;if(p0){var alv=p0.Altitude();set('al',(alv===undefined||alv===null||isNaN(parseFloat(alv))||parseFloat(alv)===0)?'--':Math.round(parseFloat(alv)));}}catch(x){}
+  try{if(p){var st=clean(p.Street()),tw=clean(p.Town());
     if(MSGU&&(new Date()).getTime()<MSGU){}else if(st||tw){set('adr',st||tw);set('adr2',st?tw:'');}
     else{var la=p.Latitude(),lo=p.Longitude();if(la!==undefined&&lo!==undefined&&la!==null&&lo!==null&&(parseFloat(la)!==0||parseFloat(lo)!==0)){
       if(!HAVEADR){set('adr',parseFloat(la).toFixed(4)+', '+parseFloat(lo).toFixed(4));place(la,lo);}}else if(!HAVEADR){set('adr','fara pozitie GPS');}}}}catch(x){}
@@ -157,6 +159,7 @@ function phone(o){
 }
 function badge(n){var b=$('bdg');if(!b)return;if(n>0){b.innerHTML=n>99?'99+':n;b.style.display='block';}else b.style.display='none';}
 var NV='';
+function capN(){var i,t;for(i=0;i<N.length;i++){t=N[i];if(t.title&&t.title.length>120)t.title=t.title.substring(0,120);if(t.text&&t.text.length>240)t.text=t.text.substring(0,240);if(t.lines&&t.lines.length>1500)t.lines=t.lines.substring(t.lines.length-1500);}}
 function nt(){
   if(skipNet()||!gate('nt',6000))return;
   var x;try{x=mkXHR();}catch(z){return;}if(!x)return;
@@ -165,7 +168,7 @@ function nt(){
       if(x.status!=200){NV='';netFail();return;}netOk();
       var o;try{o=pj(x.responseText);}catch(q){return;}
       if(o.same){phone(o);return;}
-      phone(o);N=o.items||[];if(N.length>20)N=N.slice(0,20);badge(N.length);if(o.v!==undefined)NV=o.v;};
+      phone(o);N=o.items||[];if(N.length>20)N=N.slice(0,20);capN();badge(N.length);if(o.v!==undefined)NV=o.v;};
     x.send(null);}catch(z){netFail();}
 }
 var NO=0,NMODE=0,DY=null,DRG=0;
@@ -330,7 +333,7 @@ var tk=0;
 setInterval(function(){
   tk++;
   carFast();
-  if(tk%5===0)carSlow();
+  if(tk%10===0)carSlow();
   if(tk%15===0)nt();
   if(tk%20===3)phoneStatus();
   if(tk%30===2)nmea();

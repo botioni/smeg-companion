@@ -158,6 +158,12 @@ public class NotifService extends NotificationListenerService {
 
     private static String str(CharSequence c) { return c == null ? "" : c.toString().trim(); }
 
+    /** Limiteaza lungimea (pagina de pe unitate are memorie putina); tail=true pastreaza sfarsitul. */
+    private static String cut(String t, int max, boolean tail) {
+        if (t == null || t.length() <= max) return t == null ? "" : t;
+        return tail ? t.substring(t.length() - max) : t.substring(0, max);
+    }
+
     static String json() {
         JSONObject o = new JSONObject();
         JSONArray arr = new JSONArray();
@@ -165,13 +171,15 @@ public class NotifService extends NotificationListenerService {
             o.put("enabled", connected);
             o.put("v", ver);
             synchronized (LOCK) {
+                int cnt = 0;
                 for (Item it : ITEMS) {
+                    if (++cnt > 20) break;
                     JSONObject j = new JSONObject();
                     j.put("app", it.app);
                     j.put("pkg", it.pkg);
-                    j.put("title", it.title);
-                    j.put("text", it.text);
-                    if (!it.lines.isEmpty()) j.put("lines", it.lines);
+                    j.put("title", cut(it.title, 120, false));
+                    j.put("text", cut(it.text, 240, false));
+                    if (!it.lines.isEmpty()) j.put("lines", cut(it.lines, 1500, true));
                     j.put("time", it.time);
                     j.put("color", it.color);
                     arr.put(j);

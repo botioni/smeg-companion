@@ -25,6 +25,25 @@ ITEMS = [
 ]
 
 
+for i, it in enumerate(ITEMS):
+    it["id"] = 100 - i
+START = __import__("time").time()
+
+
+def cur():
+    k = int((__import__("time").time() - START) // 40)
+    extra = [{"app": "WhatsApp", "pkg": "com.whatsapp", "color": "#00a884", "title": "Nou %d" % n, "time": "13:%02d" % n,
+              "text": "Mesaj nou numarul %d" % n, "lines": "Mesaj nou numarul %d" % n, "id": 200 + n} for n in range(k, 0, -1)]
+    return (extra + ITEMS)[:20]
+
+
+def brief(it, full=False):
+    d = {x: it[x] for x in ("id", "app", "pkg", "color", "title", "time", "text")}
+    if full:
+        d["lines"] = it["lines"]
+    return d
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -49,6 +68,19 @@ class H(BaseHTTPRequestHandler):
             self.send(200, (Path(__file__).parent / ("_" + p[1:])).read_text(encoding="utf-8"), "text/html; charset=utf-8")
         elif p == "/unit.html":
             self.send(200, (ASSETS / "unit.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
+        elif p == "/api/notifications" and q.get("c") == ["1"]:
+            L = cur(); last = int(q.get("l", ["-1"])[0])
+            d = {"enabled": True, "battery": 78, "signal": 3, "v": 1, "count": len(L), "ls": L[0]["id"]}
+            if last >= 0 and L[0]["id"] > last:
+                d["nw"] = brief(L[0])
+            self.send(200, json.dumps(d))
+        elif p == "/api/notifs":
+            L = cur(); o = int(q.get("o", ["0"])[0]); n = int(q.get("n", ["5"])[0])
+            self.send(200, json.dumps({"tot": len(L), "off": o, "items": [brief(x) for x in L[o:o + n]]}))
+        elif p == "/api/notif":
+            i = int(q.get("id", ["-1"])[0])
+            r = [x for x in cur() if x["id"] == i]
+            self.send(200, json.dumps(brief(r[0], True) if r else {"gone": 1}))
         elif p == "/api/notifications":
             self.send(200, json.dumps({"enabled": True, "battery": 78, "signal": 3, "v": "1", "items": ITEMS}))
         elif p == "/api/status":

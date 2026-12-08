@@ -18,7 +18,7 @@ final class PortalServer {
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
     static final int PAGE_BUILD = 89;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
-    static final int UNIT_BUILD = 16;
+    static final int UNIT_BUILD = 17;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -122,9 +122,16 @@ final class PortalServer {
             String cache = "no-store, no-cache, must-revalidate";
             String type = "application/json; charset=utf-8";
             int code = 200;
-            if (path.equals("/api/notifications")) {
+            if (path.equals("/api/notifs")) {
+                body = NotifService.pageJson(ip(qp(query, "o"), 0), ip(qp(query, "n"), 5));
+            }
+            else if (path.equals("/api/notif")) {
+                body = NotifService.itemJson(ip(qp(query, "id"), -1));
+            }
+            else if (path.equals("/api/notifications")) {
                 String vq = qp(query, "v");
-                String nj = (!vq.isEmpty() && vq.equals(String.valueOf(NotifService.version())))
+                String nj = qp(query, "c").equals("1") ? NotifService.summaryJson(ip(qp(query, "l"), -1))
+                        : (!vq.isEmpty() && vq.equals(String.valueOf(NotifService.version())))
                         ? "{\"same\":1,\"v\":" + NotifService.version() + "}" : NotifService.json();
                 String sj = statusJson();
                 if (nj.endsWith("}") && sj.startsWith("{"))
@@ -335,6 +342,10 @@ final class PortalServer {
             out.write(bytes);
             out.flush();
         } catch (Exception ignored) { }
+    }
+
+    private static int ip(String v, int d) {
+        try { return Integer.parseInt(v.trim()); } catch (Exception e) { return d; }
     }
 
     private static String qp(String q, String k) {

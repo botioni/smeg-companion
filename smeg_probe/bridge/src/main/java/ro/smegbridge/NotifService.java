@@ -16,12 +16,13 @@ import java.util.Locale;
 
 /** Notificarile telefonului, expuse prin API. */
 public class NotifService extends NotificationListenerService {
-    static final class Item { String key = "", pkg = "", app = "", title = "", text = "", lines = "", time = "", color = ""; }
+    static final class Item { int seq; String key = "", pkg = "", app = "", title = "", text = "", lines = "", time = "", color = ""; }
 
     private static final Object LOCK = new Object();
     private static final List<Item> ITEMS = new ArrayList<>();
     private static volatile boolean connected;
     private static volatile int ver = 1;
+    private static int seqCounter = 0;
 
     static int version() { return ver; }
 
@@ -97,6 +98,7 @@ public class NotifService extends NotificationListenerService {
                         break;
                     }
                 }
+                it.seq = ++seqCounter;
                 ITEMS.add(0, it);
                 while (ITEMS.size() > 25) ITEMS.remove(ITEMS.size() - 1);
                 ver++;
@@ -157,6 +159,71 @@ public class NotifService extends NotificationListenerService {
     }
 
     private static String str(CharSequence c) { return c == null ? "" : c.toString().trim(); }
+
+    /** Rezumat usor pentru poll: numar, ultimul seq si (daca e mai nou decat last) ultima notificare. */
+    static String summaryJson(int last) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("enabled", connected);
+            o.put("v", ver);
+            synchronized (LOCK) {
+                int top = ITEMS.isEmpty() ? 0 : ITEMS.get(0).seq;
+                o.put("count", Math.min(ITEMS.size(), 20));
+                o.put("ls", top);
+                if (last >= 0 && top > last) o.put("nw", brief(ITEMS.get(0), 80, 120));
+            }
+        } catch (Exception ignored) { }
+        return o.toString();
+    }
+
+    /** O pagina de rezumate (fara textul complet). */
+    static String pageJson(int off, int n) {
+        JSONObject o = new JSONObject();
+        JSONArray arr = new JSONArray();
+        try {
+            synchronized (LOCK) {
+                int tot = Math.min(ITEMS.size(), 20);
+                if (off < 0) off = 0;
+                if (n < 1) n = 1;
+                if (n > 8) n = 8;
+                for (int i = off; i < tot && i < off + n; i++) arr.put(brief(ITEMS.get(i), 80, 100));
+                o.put("tot", tot);
+                o.put("off", off);
+            }
+            o.put("items", arr);
+        } catch (Exception ignored) { }
+        return o.toString();
+    }
+
+    /** O notificare completa, doar la cerere (click). */
+    static String itemJson(int id) {
+        JSONObject o = new JSONObject();
+        try {
+            synchronized (LOCK) {
+                for (Item it : ITEMS) {
+                    if (it.seq != id) continue;
+                    o = brief(it, 160, 400);
+                    String body = it.lines.isEmpty() ? it.text : it.lines;
+                    o.put("lines", cut(body, 2500, true));
+                    return o.toString();
+                }
+            }
+            o.put("gone", 1);
+        } catch (Exception ignored) { }
+        return o.toString();
+    }
+
+    private static JSONObject brief(Item it, int tmax, int xmax) throws org.json.JSONException {
+        JSONObject j = new JSONObject();
+        j.put("id", it.seq);
+        j.put("app", it.app);
+        j.put("pkg", it.pkg);
+        j.put("title", cut(it.title, tmax, false));
+        j.put("text", cut(it.text, xmax, false));
+        j.put("time", it.time);
+        j.put("color", it.color);
+        return j;
+    }
 
     /** Limiteaza lungimea (pagina de pe unitate are memorie putina); tail=true pastreaza sfarsitul. */
     private static String cut(String t, int max, boolean tail) {

@@ -92,6 +92,9 @@ public class NotifService extends NotificationListenerService {
             synchronized (LOCK) {
                 for (int i = 0; i < ITEMS.size(); i++) {
                     Item x = ITEMS.get(i);
+                    // repostare identica (acelasi key, acelasi continut): nu e notificare noua
+                    if (!it.key.isEmpty() && it.key.equals(x.key) && x.title.equals(it.title)
+                            && x.text.equals(it.text) && x.lines.equals(it.lines)) return;
                     if ((!it.key.isEmpty() && it.key.equals(x.key))
                             || (x.app.equals(it.app) && x.title.equals(it.title) && x.text.equals(it.text))) {
                         ITEMS.remove(i);

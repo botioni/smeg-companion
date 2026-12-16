@@ -7,7 +7,7 @@ h=src
 R=[('#w{position:absolute;left:56px;top:62px;width:734px','#w{position:absolute;left:8px;top:62px;width:782px'),
 ('style="left:0;top:0;width:732px;height:60px"','style="left:0;top:0;width:780px;height:60px"'),
 ('left:722px;top:388px;width:10px','left:770px;top:388px;width:10px'),
-('left:590px;top:0;width:64px;height:62px','left:638px;top:0;width:64px;height:62px'),
+('left:534px;top:0;width:120px;height:62px','left:582px;top:0;width:120px;height:62px'),
 ('#bat{position:absolute;left:696px','#bat{position:absolute;left:744px'),('#bn{position:absolute;left:704px','#bn{position:absolute;left:752px'),
 ('id="s1" style="left:654px','id="s1" style="left:702px'),('id="s2" style="left:663px','id="s2" style="left:711px'),
 ('id="s3" style="left:672px','id="s3" style="left:720px'),('id="s4" style="left:681px','id="s4" style="left:729px'),

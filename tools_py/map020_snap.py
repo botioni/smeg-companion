@@ -73,7 +73,11 @@ def rebuild_range(starts, payloads, total, recsize):
     -> (bytes noi, starts noi). Ordinea supers cu date ramane cea din DPS."""
     out = bytearray(); new = list(starts); pos = 0
     for s, a in enumerate(starts):
-        if a == 0xffffffff: continue
+        if a == 0xffffffff:
+            d = payloads.get(s)
+            if d:
+                new[s] = pos // recsize; out += d; pos += len(d)
+            continue
         j = s+1
         while j < len(starts) and starts[j] == 0xffffffff: j += 1
         b = starts[j] if j < len(starts) else total

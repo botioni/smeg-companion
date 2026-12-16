@@ -16,6 +16,13 @@ public class BridgeService extends Service {
         super.onCreate();
         startForeground(1, notif("Bridge pornit"));
         PortalServer.start(this);
+        new Thread(() -> {
+            try { Thread.sleep(5000); } catch (Exception ignored) { }
+            while (true) {
+                try { UnitAddr.sync(getApplicationContext()); } catch (Exception ignored) { }
+                try { Thread.sleep(30000); } catch (Exception ignored) { }
+            }
+        }, "unitaddr").start();
     }
 
     private Notification notif(String text) {

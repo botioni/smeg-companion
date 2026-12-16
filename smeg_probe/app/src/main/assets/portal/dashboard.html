@@ -124,6 +124,8 @@ html,body{-webkit-user-select:none;-moz-user-select:none;user-select:none;margin
 <script type="text/javascript">
 window.onerror=function(m,u,l){try{var e=document.getElementById('err');if(e){e.style.display='block';e.innerHTML+='Eroare JS: '+m+' (linia '+l+')<br>';}}catch(z){}try{if(window.report)report('js err: '+m+' @'+l);}catch(z){}return true;};
 var B='';
+var BC=['http://10.114.207.176:8080','http://10.165.237.41:8080'],BCI=0;
+function nextB(){BCI=(BCI+1)%BC.length;B=BC[BCI];try{fails=0;nextTry=0;}catch(e){}}
 var TOPP=62;
 var LEFTP=56;
 var BOTP=16;
@@ -638,7 +640,7 @@ setInterval(function(){
   tk++;
   
   if(tk%2===0)carFast();
-  if(tk%2===1&&!gotApi){try{if((new Date()).getTime()-apiWatch>5000)offline();}catch(e){}}
+  if(tk%2===1&&!gotApi){try{if((new Date()).getTime()-apiWatch>5000)offline();if(BC.length>1&&tk%12===0){nextB();apiWatch=(new Date()).getTime();}}catch(e){}}
   if(tk%30===4)reportPos();
   if(tk%5===0){carStatic();carSlow();}
   if(tk%15===0)nt();
@@ -665,5 +667,7 @@ try{
 },1000);
 phoneStatus();
 </script>
+<script type="text/javascript" src="ip.js"></script>
+<script type="text/javascript">try{if(window.B2){B=B2;}}catch(e){}</script>
 </body>
 </html>

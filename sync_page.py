@@ -27,7 +27,7 @@ UNIT_BRIDGE = ROOT / "smeg_probe/bridge/src/main/assets/portal/unit.html"
 UNIT_STICK = ROOT / "STICK" / "our_unit.html"
 PORTAL_SERVER = ROOT / "smeg_probe/bridge/src/main/java/ro/smegbridge/PortalServer.java"
 
-B_PAN = "http://10.165.237.41:8080"
+B_PAN = "http://10.114.207.176:8080"
 
 
 def page_build() -> int:

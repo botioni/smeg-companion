@@ -8,6 +8,7 @@ from map020_drsenc import *
 from map020_gen import gen_blocks
 from map020_geo import *
 from map020_names import Mgr
+from map020_alt import BlockAltCache, assign as assign_alt
 def gen_multi(pkls, cm):
     res={}
     for p in pkls.split(','):
@@ -39,6 +40,7 @@ def main(folder,gendet,pkls,cmfile,out):
     def read_block(off):
         src.seek(off-1);h=src.read(10);sh=struct.unpack('>H',h[:2])[0];f1,f2=struct.unpack('>HH',h[4:8])
         return h+src.read(sh-10+f1+f2)
+    altc=BlockAltCache(read_block,dpa0,gen)
     # templates: modal pe clasa din blocurile originale ale parcelelor inlocuite
     rows=[]
     todo={}
@@ -72,6 +74,11 @@ def main(folder,gendet,pkls,cmfile,out):
     allcodes={c for h in cm.values() for c in h.values()}
     for c in allcodes:
         if c not in T: print('LIPSA sablon clasa',c); T[c]=next(iter(T.values()))
+    import map020_cross
+    for jj,(pp,sgs) in todo.items(): compute_rings(sgs)
+    cb={pid_to_colrow(pp):sgs for jj,(pp,sgs) in todo.items()}
+    print('noduri de margine legate:',map020_cross.apply(cb),flush=True)
+    map020_cross.set_degrees(cb)
     ents=sorted((struct.unpack('>I',dpa[j*16:j*16+4])[0],j) for j in range(len(dpa)//16))
     ents=[e for e in ents if e[0]]
     os.makedirs(out,exist_ok=True);dst=open(out+'/020_DET.DRS','wb');pos=0;nrep=0
@@ -92,7 +99,7 @@ def main(folder,gendet,pkls,cmfile,out):
                 a=[k for k in sorted(set(ids.values())) if 0<=k<=65535][:250]
                 for sg in segs: sg['name']=(a.index(ids[sg['nm']])+1) if sg.get('nm') in ids and ids[sg['nm']] in a else 0
             table=bytes([nad])+adm+struct.pack('>H',len(a))+b''.join(struct.pack('>H',k) for k in a)+struct.pack('>H',0)+b'\0\0\0\0'
-            compute_rings(segs)
+            assign_alt(segs,f3,altc.sampler(j))
             raw=build_block(segs,T,gen,table,f3);nrep+=1
         dpa[j*16:j*16+4]=struct.pack('>I',pos+1);dst.write(raw);pos+=len(raw)
     # parcele noi (slot DPA gol, dar pagina DPS exista): bloc adaugat la coada DRS
@@ -119,6 +126,7 @@ def main(folder,gendet,pkls,cmfile,out):
             for sg in segs: sg['name']=(a.index(ids[sg['nm']])+1) if sg.get('nm') in ids and ids[sg['nm']] in a else 0
         table=bytes([nad])+adm+struct.pack('>H',len(a))+b''.join(struct.pack('>H',k) for k in a)+struct.pack('>H',0)+b'\0\0\0\0'
         compute_rings(segs)
+        assign_alt(segs,f3,altc.sampler(j))
         raw=build_block(segs,T,gen,table,f3)
         dpa[j*16:j*16+4]=struct.pack('>I',pos+1);dst.write(raw);pos+=len(raw);nnew+=1
     dst.close()

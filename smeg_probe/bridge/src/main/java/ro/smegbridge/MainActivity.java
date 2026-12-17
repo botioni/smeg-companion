@@ -157,7 +157,6 @@ public class MainActivity extends Activity {
             toast(on ? "Shell activ" : "Shell oprit");
         });
         root.addView(shSw);
-        root.addView(button("Permisiuni Bluetooth / Scan (BLE)", false, this::requestBlePerms), lp(6, 4));
         root.addView(button("Unitate Bluetooth (ce declanseaza)", false, this::pickBluetooth), lp(6, 4));
         root.addView(button("Acces la notificari", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
@@ -194,20 +193,9 @@ public class MainActivity extends Activity {
 
         setContentView(sc);
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS", "android.permission.NEARBY_WIFI_DEVICES"}, 1); }
-            catch (Exception ignored) { }
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                requestPermissions(new String[]{
-                        "android.permission.BLUETOOTH_CONNECT",
-                        "android.permission.BLUETOOTH_SCAN",
-                        "android.permission.ACCESS_FINE_LOCATION"}, 2);
-            } catch (Exception ignored) { }
-        } else {
-            try { requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION"}, 2); }
-            catch (Exception ignored) { }
+        String[] need = missingPermissions();
+        if (need.length > 0) {
+            try { requestPermissions(need, 1); } catch (Exception ignored) { }
         }
 
         handleShare(getIntent());
@@ -712,7 +700,6 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
             catch (Exception ignored) { }
         }), lp(0, 8));
-        box.addView(button("Cere permisiuni Bluetooth / Scan (BLE)", false, this::requestBlePerms), lp(0, 8));
         box.addView(button("Deschide setarile VPN (Tailscale)", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_VPN_SETTINGS)); }
             catch (Exception e) {
@@ -878,35 +865,48 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private void requestBlePerms() {
-        String miss = EspBle.missingPerms(this);
-        if (miss.isEmpty()) { toast("Permisiunile BLE sunt deja acordate"); return; }
-        String[] req = Build.VERSION.SDK_INT >= 31
-                ? new String[]{"android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN",
-                               "android.permission.ACCESS_FINE_LOCATION"}
-                : new String[]{"android.permission.ACCESS_FINE_LOCATION"};
-        try { requestPermissions(req, 7); } catch (Exception ignored) { }
-        toast("Accepta permisiunile Bluetooth / Nearby devices");
-        ui.postDelayed(() -> {
-            String still = EspBle.missingPerms(MainActivity.this);
-            if (!still.isEmpty()) {
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Permisiuni lipsa")
-                        .setMessage("Mai lipsesc: " + still + "\n\nDaca nu a aparut dialogul de permisiuni, "
-                                + "activeaza-le manual din setarile aplicatiei (Permisiuni -> Dispozitive din apropiere / Bluetooth).")
-                        .setPositiveButton("Deschide setarile aplicatiei", (d, w) -> {
-                            try {
-                                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                                i.setData(android.net.Uri.parse("package:" + getPackageName()));
-                                startActivity(i);
-                            } catch (Exception ignored) { }
-                        })
-                        .setNegativeButton("Inchide", null)
-                        .show();
-            } else {
-                toast("Permisiuni BLE acordate");
-            }
-        }, 1800);
+    private String[] missingPermissions() {
+        java.util.ArrayList<String> list = new java.util.ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
+                list.add("android.permission.POST_NOTIFICATIONS");
+            if (checkSelfPermission("android.permission.NEARBY_WIFI_DEVICES") != 0)
+                list.add("android.permission.NEARBY_WIFI_DEVICES");
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
+                list.add("android.permission.BLUETOOTH_CONNECT");
+            if (checkSelfPermission("android.permission.BLUETOOTH_SCAN") != 0)
+                list.add("android.permission.BLUETOOTH_SCAN");
+        }
+        if (checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") != 0)
+            list.add("android.permission.ACCESS_FINE_LOCATION");
+        return list.toArray(new String[0]);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] grant) {
+        super.onRequestPermissionsResult(code, perms, grant);
+        String[] miss = missingPermissions();
+        if (miss.length > 0) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Permisiuni necesare")
+                    .setMessage("Bridge are nevoie de: " + android.text.TextUtils.join(", ", miss)
+                            + "\n\nActiveaza-le din setarile aplicatiei (Permisiuni -> Dispozitive din apropiere / "
+                            + "Bluetooth / Locație / Notificari), apoi revino in Bridge.")
+                    .setPositiveButton("Deschide setarile aplicatiei", (d, w) -> {
+                        try {
+                            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            i.setData(android.net.Uri.parse("package:" + getPackageName()));
+                            startActivity(i);
+                        } catch (Exception ignored) { }
+                    })
+                    .setNegativeButton("Inchide", null)
+                    .show();
+        } else {
+            EspAp.ensureSuggestion(getApplicationContext());
+            toast("Permisiuni acordate");
+            refresh();
+        }
     }
 
     private void refresh() {

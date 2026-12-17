@@ -375,14 +375,19 @@ static void at_handle(char *line)
     if (strcmp(line, "AT") == 0) { cdc_send("\r\nOK\r\n"); return; }
     if (strcmp(line, "ATE0") == 0) { echo_on = 0; cdc_send("\r\nOK\r\n"); return; }
     if (strcmp(line, "ATE1") == 0) { echo_on = 1; cdc_send("\r\nOK\r\n"); return; }
-    if (strcmp(line, "ATI") == 0 || strcmp(line, "AT+CGMI") == 0 || strcmp(line, "AT+GMI") == 0) {
-        cdc_send("\r\nSMEG\r\nOK\r\n"); return;
+    if (strcmp(line, "ATI") == 0) {
+        cdc_send("\r\nManufacturer: HUAWEI\r\nModel: E173\r\nRevision: " SMEG_FW_VERSION_STR
+                 "\r\nIMEI: 352099001761481\r\n+GCAP: +CGSM,+DS,+ES\r\n\r\nOK\r\n");
+        return;
+    }
+    if (strcmp(line, "AT+CGMI") == 0 || strcmp(line, "AT+GMI") == 0) {
+        cdc_send("\r\nHUAWEI\r\nOK\r\n"); return;
     }
     if (strcmp(line, "AT+CGMM") == 0 || strcmp(line, "AT+GMM") == 0) {
-        cdc_send("\r\nSMEG-USB-3G\r\nOK\r\n"); return;
+        cdc_send("\r\nE173\r\nOK\r\n"); return;
     }
     if (strcmp(line, "AT+CGMR") == 0 || strcmp(line, "AT+GMR") == 0) {
-        cdc_send("\r\nSMEG_MODEM_" SMEG_FW_VERSION_STR "\r\nOK\r\n"); return;
+        cdc_send("\r\n" SMEG_FW_VERSION_STR "\r\nOK\r\n"); return;
     }
     if (strcmp(line, "AT+CGSN") == 0 || strcmp(line, "AT+GSN") == 0) {
         cdc_send("\r\n352099001761481\r\nOK\r\n"); return;

@@ -1,0 +1,286 @@
+package ro.smegbridge;
+
+import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattService;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/** Client BLE: se conecteaza la ESP (SMEG-BRIDGE) si trimite starea Bridge (JSON) la 3 secunde. */
+final class EspBle {
+    static final UUID SVC = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
+    static final UUID RX  = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
+    static final UUID TX  = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
+    static final String NAME = "SMEG-BRIDGE";
+
+    private static final int ST_OFF = 0, ST_SCAN = 1, ST_CONN = 2, ST_ERR = 3, ST_PERM = 4;
+    private static final Handler H = new Handler(Looper.getMainLooper());
+
+    private static Context ctx;
+    private static BluetoothAdapter adapter;
+    private static volatile BluetoothGatt gatt;
+    private static volatile BluetoothGattCharacteristic rxChar;
+    private static volatile int sMtu = 23;
+    private static volatile int state = ST_OFF;
+    private static volatile boolean running = false;
+    private static volatile boolean scanning = false;
+    private static volatile CountDownLatch writeLatch;
+    private static volatile boolean writeOk = false;
+    private static Thread sender;
+    private static Runnable scanStop;
+
+    private EspBle() { }
+
+    private static final Runnable POLL = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            H.removeCallbacks(POLL);
+            if (state == ST_CONN || gatt != null) {
+                H.postDelayed(POLL, 1000);
+                return;
+            }
+            if (!hasPerms()) {
+                state = ST_PERM;
+                H.postDelayed(POLL, 4000);
+                return;
+            }
+            if (adapter == null || !adapter.isEnabled()) {
+                state = ST_ERR;
+                H.postDelayed(POLL, 3000);
+                return;
+            }
+            if (!scanning) startScan();
+            H.postDelayed(POLL, 1500);
+        }
+    };
+
+    static synchronized void start(Context c) {
+        ctx = c.getApplicationContext();
+        if (running) return;
+        running = true;
+        state = ST_SCAN;
+        try {
+            BluetoothManager bm = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+            adapter = bm == null ? null : bm.getAdapter();
+        } catch (Exception e) {
+            adapter = null;
+        }
+        H.removeCallbacks(POLL);
+        H.postDelayed(POLL, 400);
+    }
+
+    static synchronized void stop() {
+        running = false;
+        state = ST_OFF;
+        H.removeCallbacks(POLL);
+        stopScan();
+        closeGatt(gatt);
+        if (sender != null) { sender.interrupt(); sender = null; }
+        scanning = false;
+    }
+
+    static String statusLine() {
+        switch (state) {
+        case ST_CONN: return "BLE: conectat (" + NAME + ")";
+        case ST_SCAN: return "BLE: caut " + NAME;
+        case ST_PERM: return "BLE: permisiune lipsa (BLUETOOTH_SCAN/CONNECT)";
+        case ST_ERR:  return "BLE: Bluetooth oprit / indisponibil";
+        default:      return "BLE: oprit";
+        }
+    }
+
+    private static boolean hasPerms() {
+        if (ctx == null) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                return ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+                        && ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+            }
+            return ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void startScan() {
+        if (!running || adapter == null || !adapter.isEnabled() || !hasPerms()) return;
+        BluetoothLeScanner sc;
+        try { sc = adapter.getBluetoothLeScanner(); } catch (Exception e) { sc = null; }
+        if (sc == null) { state = ST_ERR; return; }
+        scanning = true;
+        state = ST_SCAN;
+        try {
+            ScanFilter filter = new ScanFilter.Builder().setDeviceName(NAME).build();
+            ScanSettings settings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+            sc.startScan(Collections.singletonList(filter), settings, scanCb);
+        } catch (Exception e) {
+            scanning = false;
+            state = ST_ERR;
+            return;
+        }
+        scanStop = new Runnable() {
+            @Override public void run() {
+                if (scanning) { stopScan(); scanning = false; }
+            }
+        };
+        H.postDelayed(scanStop, 10000);
+    }
+
+    private static void stopScan() {
+        if (scanStop != null) H.removeCallbacks(scanStop);
+        if (!scanning || adapter == null) { scanning = false; return; }
+        try {
+            BluetoothLeScanner sc = adapter.getBluetoothLeScanner();
+            if (sc != null) sc.stopScan(scanCb);
+        } catch (Exception ignored) { }
+        scanning = false;
+    }
+
+    private static final ScanCallback scanCb = new ScanCallback() {
+        @Override public void onScanResult(int callbackType, ScanResult result) {
+            if (gatt != null) return;
+            BluetoothDevice dev = result.getDevice();
+            if (dev == null) return;
+            stopScan();
+            connect(dev);
+        }
+        @Override public void onScanFailed(int errorCode) {
+            scanning = false;
+            state = ST_ERR;
+        }
+    };
+
+    private static void connect(BluetoothDevice dev) {
+        if (!running) return;
+        stopScan();
+        state = ST_SCAN;
+        try {
+            BluetoothGatt g = dev.connectGatt(ctx, false, gattCb, BluetoothDevice.TRANSPORT_LE);
+            gatt = g;
+            if (g == null) return;
+            H.postDelayed(() -> { if (state != ST_CONN && gatt == g) closeGatt(g); }, 12000);
+        } catch (Exception e) {
+            gatt = null;
+            state = ST_ERR;
+        }
+    }
+
+    private static void closeGatt(BluetoothGatt g) {
+        if (g == null) return;
+        if (gatt == g) { gatt = null; rxChar = null; sMtu = 23; }
+        try { g.disconnect(); } catch (Exception ignored) { }
+        try { g.close(); } catch (Exception ignored) { }
+        if (state == ST_CONN) state = ST_SCAN;
+        writeLatch = null;
+    }
+
+    private static final BluetoothGattCallback gattCb = new BluetoothGattCallback() {
+        @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                state = ST_SCAN;
+                try { g.discoverServices(); } catch (Exception e) { closeGatt(g); }
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                closeGatt(g);
+            }
+        }
+        @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
+            if (status != BluetoothGatt.GATT_SUCCESS) { closeGatt(g); return; }
+            try {
+                BluetoothGattService svc = g.getService(SVC);
+                if (svc == null) { closeGatt(g); return; }
+                rxChar = svc.getCharacteristic(RX);
+                if (rxChar == null) { closeGatt(g); return; }
+                try { g.requestMtu(247); } catch (Exception ignored) { }
+                state = ST_CONN;
+                startSender();
+            } catch (Exception e) {
+                closeGatt(g);
+            }
+        }
+        @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
+            if (status == BluetoothGatt.GATT_SUCCESS && mtu > 22) sMtu = mtu;
+        }
+        @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
+            writeOk = (status == BluetoothGatt.GATT_SUCCESS);
+            CountDownLatch l = writeLatch;
+            if (l != null) l.countDown();
+        }
+    };
+
+    private static void startSender() {
+        if (sender != null && sender.isAlive()) return;
+        sender = new Thread(() -> {
+            while (running && state == ST_CONN && gatt != null && rxChar != null) {
+                try {
+                    String payload = PortalServer.bleJson();
+                    boolean ok = sendLine(payload);
+                    if (!ok) {
+                        BluetoothGatt g = gatt;
+                        if (g != null) closeGatt(g);
+                        break;
+                    }
+                    Thread.sleep(3000);
+                } catch (InterruptedException e) {
+                    break;
+                } catch (Exception e) {
+                    BluetoothGatt g = gatt;
+                    if (g != null) closeGatt(g);
+                    break;
+                }
+            }
+        }, "espble-tx");
+        sender.start();
+    }
+
+    private static boolean sendLine(String s) {
+        BluetoothGatt g = gatt;
+        BluetoothGattCharacteristic ch = rxChar;
+        if (g == null || ch == null) return false;
+        byte[] data = (s + "\n").getBytes(StandardCharsets.UTF_8);
+        int chunk = Math.max(20, sMtu - 3);
+        for (int off = 0; off < data.length; off += chunk) {
+            byte[] part = Arrays.copyOfRange(data, off, Math.min(data.length, off + chunk));
+            CountDownLatch latch = new CountDownLatch(1);
+            writeOk = false;
+            writeLatch = latch;
+            boolean started;
+            try {
+                ch.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                ch.setValue(part);
+                started = g.writeCharacteristic(ch);
+            } catch (Exception e) {
+                started = false;
+            }
+            if (!started) return false;
+            try {
+                if (!latch.await(1200, TimeUnit.MILLISECONDS)) return false;
+            } catch (InterruptedException e) {
+                return false;
+            }
+            if (!writeOk) return false;
+        }
+        return true;
+    }
+}

@@ -16,6 +16,7 @@ public class BridgeService extends Service {
         super.onCreate();
         startForeground(1, notif("Bridge pornit"));
         PortalServer.start(this);
+        EspBle.start(getApplicationContext());
         new Thread(() -> {
             try { Thread.sleep(5000); } catch (Exception ignored) { }
             while (true) {
@@ -47,6 +48,7 @@ public class BridgeService extends Service {
     }
 
     @Override public void onDestroy() {
+        EspBle.stop();
         PortalServer.stop();
         super.onDestroy();
     }

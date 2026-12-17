@@ -587,6 +587,23 @@ final class PortalServer {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
     }
 
+    /** Payload compact trimis prin BLE la ESP (cache pentru pagina din unitate). */
+    static String bleJson() {
+        StringBuilder b = new StringBuilder("{");
+        try {
+            org.json.JSONObject st = new org.json.JSONObject(statusJson());
+            b.append("\"battery\":").append(st.optInt("battery", -1))
+             .append(",\"charging\":").append(st.optBoolean("charging", false))
+             .append(",\"signal\":").append(st.optInt("signal", -1));
+        } catch (Exception e) {
+            b.append("\"battery\":-1,\"charging\":false,\"signal\":-1");
+        }
+        b.append(",\"notif\":").append(NotifService.summaryJson(-1));
+        b.append(",\"cmds\":").append(commandsJson());
+        b.append(",\"ts\":").append(System.currentTimeMillis()).append("}");
+        return b.toString();
+    }
+
     private static String statusJson() {
         StringBuilder b = new StringBuilder("{");
         try {

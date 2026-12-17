@@ -217,7 +217,13 @@ public class MainActivity extends Activity {
             catch (Exception ignored) { }
         }
         if (Build.VERSION.SDK_INT >= 31) {
-            try { requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 2); }
+            try {
+                requestPermissions(new String[]{
+                        "android.permission.BLUETOOTH_CONNECT",
+                        "android.permission.BLUETOOTH_SCAN"}, 2);
+            } catch (Exception ignored) { }
+        } else {
+            try { requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION"}, 2); }
             catch (Exception ignored) { }
         }
 
@@ -777,7 +783,8 @@ public class MainActivity extends Activity {
         String tn = Bt.targetName(this), tm = Bt.targetMac(this);
         statusText.setText("Server: " + PortalServer.url()
                 + "\nNotificari: " + (NotifService.isConnected() ? "active" : "fara acces")
-                + "\n" + PortalServer.fwStatusText());
+                + "\n" + PortalServer.fwStatusText()
+                + "\n" + EspBle.statusLine());
         btText.setText("Bluetooth: " + (btGranted() ? "" : "[permisiune lipsa] ")
                 + (tm.isEmpty() ? "nesetat (auto dupa nume)" : tn + " - " + tm)
                 + " - auto: " + (Bt.autoStart(this) ? "da" : "nu"));

@@ -60,6 +60,20 @@ conecteze la `SMEG-MODEM` (Android `WifiNetworkSpecifier` + dialog de confirmare
 daca versiunea din APK e mai mare. Daca telefonul nu reuseste sa se conecteze, ofera buton
 "Deschide setarile WiFi ale telefonului".
 
+
+## BLE (Bridge <-> ESP, fara hotspot)
+
+- ESP32-S3 ruleaza NimBLE GATT server, nume **`SMEG-BRIDGE`**.
+- Serviciu `6e400001-b5a3-f393-e0a9-e50e24dcca9e`:
+  - RX `6e400002-...` (write / write-no-rsp): Bridge trimite linii JSON terminate cu `\n`;
+  - TX `6e400003-...` (notify/read): ESP poate trimite comenzi/raspunsuri.
+- ESP pastreaza ultimul JSON primit in cache si il expune la `GET /api/phone`
+  (`{"ble":1,"count":N,"age_ms":..,"data":{...}}`) pe portul 80 (AP si PPP).
+- `/api/status` include `ble` (0/1) si `ble_count`.
+- Bridge 10.41: `EspBle` cauta `SMEG-BRIDGE`, se conecteaza, cere MTU 247 si trimite
+  la 3 s un JSON compact (baterie, charging, semnal, sumar notificari, comenzi, ts).
+  Porneste/opreste odata cu serviciul Bridge; starea apare in aplicatie (`BLE: conectat/caut`).
+
 ## Pinout T-Dongle-S3 (folosit)
 
 | semnal | GPIO |

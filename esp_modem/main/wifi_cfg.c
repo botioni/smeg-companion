@@ -18,6 +18,7 @@
 #include "fw_ver.h"
 #include "ota.h"
 #include "ppp_srv.h"
+#include "ble_srv.h"
 
 int smeg_usb_connected(void);
 
@@ -272,10 +273,11 @@ static void build_status_json(char *js, size_t jsz)
     snprintf(js, jsz,
              "{\"fw\":%d,\"fw_str\":\"%s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
-             "\"ppp\":%d,\"usb\":%d,\"timeout\":%d,\"ota\":\"%s\"}",
+             "\"ppp\":%d,\"usb\":%d,\"timeout\":%d,\"ble\":%d,\"ble_count\":%u,\"ota\":\"%s\"}",
              SMEG_FW_VERSION, SMEG_FW_VERSION_STR, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
-             ppp, usb, wifi_cfg_screen_timeout(), ota_s);
+             ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
+             (unsigned)ble_srv_count(), ota_s);
 }
 
 static esp_err_t http_status(httpd_req_t *req)
@@ -315,6 +317,35 @@ static esp_err_t http_settings(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, js);
+}
+
+static esp_err_t http_phone(httpd_req_t *req)
+{
+    char *data = malloc(8704);
+    if (!data) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "no mem");
+    }
+    size_t n = ble_srv_get_data(data, 8192);
+    char *out = malloc(8704 + 256);
+    if (!out) {
+        free(data);
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "no mem");
+    }
+    const char *payload = "null";
+    if (n > 0 && data[0] == '{') payload = data;
+    int len = snprintf(out, 8704 + 256,
+                       "{\"ble\":%d,\"count\":%u,\"age_ms\":%u,\"data\":%s}",
+                       ble_srv_connected() ? 1 : 0, (unsigned)ble_srv_count(),
+                       (unsigned)ble_srv_age_ms(), payload);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, out, len);
+    free(out);
+    free(data);
+    return r;
 }
 
 static esp_err_t http_ota(httpd_req_t *req)
@@ -377,10 +408,12 @@ void wifi_cfg_start_http(void)
     httpd_uri_t u3 = { .uri = "/api/status", .method = HTTP_GET, .handler = http_status };
     httpd_uri_t u4 = { .uri = "/api/settings", .method = HTTP_GET, .handler = http_settings };
     httpd_uri_t u5 = { .uri = "/api/ota", .method = HTTP_POST, .handler = http_ota };
+    httpd_uri_t u6 = { .uri = "/api/phone", .method = HTTP_GET, .handler = http_phone };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
     httpd_register_uri_handler(s_srv, &u3);
     httpd_register_uri_handler(s_srv, &u4);
     httpd_register_uri_handler(s_srv, &u5);
+    httpd_register_uri_handler(s_srv, &u6);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }

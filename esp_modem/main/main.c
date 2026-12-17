@@ -25,6 +25,7 @@
 #include "ota.h"
 #include "fw_ver.h"
 #include "wifi_cfg.h"
+#include "ble_srv.h"
 
 static const char *TAG = "smegmodem";
 
@@ -566,6 +567,7 @@ void app_main(void)
     ppp_srv_init();
     ota_init();
     wifi_start();
+    ble_srv_init();
 
     cdc_q = xQueueCreate(8, sizeof(cdc_msg_t));
     const tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();

@@ -104,10 +104,27 @@ final class EspBle {
         switch (state) {
         case ST_CONN: return "BLE: conectat (" + NAME + ")";
         case ST_SCAN: return "BLE: caut " + NAME;
-        case ST_PERM: return "BLE: permisiune lipsa (BLUETOOTH_SCAN/CONNECT)";
+        case ST_PERM: return "BLE: permisiune lipsa: " + missingPerms(ctx);
         case ST_ERR:  return "BLE: Bluetooth oprit / indisponibil";
         default:      return "BLE: oprit";
         }
+    }
+
+    static String missingPerms(Context c) {
+        if (c == null) return "?";
+        StringBuilder sb = new StringBuilder();
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+                    sb.append("BLUETOOTH_CONNECT ");
+                if (c.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED)
+                    sb.append("BLUETOOTH_SCAN ");
+            } else {
+                if (c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+                    sb.append("ACCESS_FINE_LOCATION ");
+            }
+        } catch (Exception ignored) { }
+        return sb.toString().trim();
     }
 
     private static boolean hasPerms() {

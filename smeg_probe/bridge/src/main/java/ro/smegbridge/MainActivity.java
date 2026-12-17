@@ -157,6 +157,7 @@ public class MainActivity extends Activity {
             toast(on ? "Shell activ" : "Shell oprit");
         });
         root.addView(shSw);
+        root.addView(button("Permisiuni Bluetooth / Scan (BLE)", false, this::requestBlePerms), lp(6, 4));
         root.addView(button("Unitate Bluetooth (ce declanseaza)", false, this::pickBluetooth), lp(6, 4));
         root.addView(button("Acces la notificari", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
@@ -711,6 +712,7 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
             catch (Exception ignored) { }
         }), lp(0, 8));
+        box.addView(button("Cere permisiuni Bluetooth / Scan (BLE)", false, this::requestBlePerms), lp(0, 8));
         box.addView(button("Deschide setarile VPN (Tailscale)", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_VPN_SETTINGS)); }
             catch (Exception e) {
@@ -874,6 +876,37 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         espRelease();
         super.onDestroy();
+    }
+
+    private void requestBlePerms() {
+        String miss = EspBle.missingPerms(this);
+        if (miss.isEmpty()) { toast("Permisiunile BLE sunt deja acordate"); return; }
+        String[] req = Build.VERSION.SDK_INT >= 31
+                ? new String[]{"android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN",
+                               "android.permission.ACCESS_FINE_LOCATION"}
+                : new String[]{"android.permission.ACCESS_FINE_LOCATION"};
+        try { requestPermissions(req, 7); } catch (Exception ignored) { }
+        toast("Accepta permisiunile Bluetooth / Nearby devices");
+        ui.postDelayed(() -> {
+            String still = EspBle.missingPerms(MainActivity.this);
+            if (!still.isEmpty()) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Permisiuni lipsa")
+                        .setMessage("Mai lipsesc: " + still + "\n\nDaca nu a aparut dialogul de permisiuni, "
+                                + "activeaza-le manual din setarile aplicatiei (Permisiuni -> Dispozitive din apropiere / Bluetooth).")
+                        .setPositiveButton("Deschide setarile aplicatiei", (d, w) -> {
+                            try {
+                                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                                i.setData(android.net.Uri.parse("package:" + getPackageName()));
+                                startActivity(i);
+                            } catch (Exception ignored) { }
+                        })
+                        .setNegativeButton("Inchide", null)
+                        .show();
+            } else {
+                toast("Permisiuni BLE acordate");
+            }
+        }, 1800);
     }
 
     private void refresh() {

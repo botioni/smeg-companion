@@ -28,7 +28,11 @@ final class EspAp {
     interface Cb { void ok(Network net); void fail(String msg); }
 
     static String ssid(Context c) { return Bt.prefs(c).getString("esp_ap_ssid", SSID); }
-    static String pass(Context c) { return Bt.prefs(c).getString("esp_ap_pass", PASS); }
+    static String pass(Context c) {
+        String p = Bt.prefs(c).getString("esp_ap_pass", PASS);
+        if ("smeg1234".equals(p)) return PASS;   // migrare parola veche implicita
+        return p;
+    }
     static String host(Context c) {
         String h = Bt.prefs(c).getString("esp_host", "192.168.4.1");
         if (h == null || h.trim().isEmpty()) h = "192.168.4.1";

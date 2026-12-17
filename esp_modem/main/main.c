@@ -24,6 +24,7 @@
 #include "ppp_srv.h"
 #include "ota.h"
 #include "fw_ver.h"
+#include "wifi_cfg.h"
 
 static const char *TAG = "smegmodem";
 
@@ -131,6 +132,7 @@ static void lcd_init(void)
         .mode = GPIO_MODE_OUTPUT,
     };
     gpio_config(&io_conf);
+    // Backlight e ACTIV-LOW pe T-Dongle-S3 (0 = aprins, 1 = stins)
     gpio_set_level(LCD_BL, 1);
     gpio_set_level(LCD_RST, 1);
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -165,21 +167,27 @@ static void lcd_init(void)
         return;
     }
 
-    lcd_cmd(0x01, NULL, 0); vTaskDelay(pdMS_TO_TICKS(150));   // SWRESET
-    lcd_cmd(0x11, NULL, 0); vTaskDelay(pdMS_TO_TICKS(120));   // SLPOUT
-    static const uint8_t frm1[] = {0x01, 0x2C, 0x2D};
-    static const uint8_t frm3[] = {0x01, 0x2C, 0x2D, 0x01, 0x2C, 0x2D};
-    static const uint8_t invc[] = {0x07};
-    static const uint8_t pw1[]  = {0xA2, 0x02, 0x84};
-    static const uint8_t pw2[]  = {0xC5};
-    static const uint8_t pw3[]  = {0x0A, 0x00};
-    static const uint8_t pw4[]  = {0x8A, 0x2A};
-    static const uint8_t pw5[]  = {0x8A, 0xEE};
+    // Secventa oficiala LilyGO T-Dongle-S3 (esp_lcd_st7735)
+    lcd_cmd(0x11, NULL, 0); vTaskDelay(pdMS_TO_TICKS(100));       // SLPOUT
+    static const uint8_t madctl_bgr[] = {0x08};                   // BGR
+    static const uint8_t colmod[] = {0x05};                       // 16 bit
+    lcd_cmd(0x36, madctl_bgr, 1);
+    lcd_cmd(0x3A, colmod, 1);
+
+    lcd_cmd(0x01, NULL, 0); vTaskDelay(pdMS_TO_TICKS(150));       // SWRESET
+    lcd_cmd(0x11, NULL, 0); vTaskDelay(pdMS_TO_TICKS(120));       // SLPOUT
+    static const uint8_t frm1[] = {0x05, 0x3A, 0x3A};
+    static const uint8_t frm3[] = {0x05, 0x3A, 0x3A, 0x05, 0x3A, 0x3A};
+    static const uint8_t invc[] = {0x03};
+    static const uint8_t pw1[]  = {0x62, 0x02, 0x04};
+    static const uint8_t pw2[]  = {0xC0};
+    static const uint8_t pw3[]  = {0x0D, 0x00};
+    static const uint8_t pw4[]  = {0x8D, 0x6A};
+    static const uint8_t pw5[]  = {0x8D, 0xEE};
     static const uint8_t vm1[]  = {0x0E};
-    static const uint8_t madctl[] = {0x60};                   // landscape
-    static const uint8_t colmod[] = {0x05};                   // 16 bit
-    static const uint8_t gm1[] = {0x02,0x1C,0x07,0x12,0x37,0x32,0x29,0x2D,0x29,0x25,0x2B,0x39,0x00,0x01,0x03,0x10};
-    static const uint8_t gm2[] = {0x03,0x1D,0x07,0x06,0x2E,0x2C,0x29,0x2D,0x2E,0x2E,0x37,0x3F,0x00,0x00,0x02,0x10};
+    static const uint8_t gm1[]  = {0x10,0x0E,0x02,0x03,0x0E,0x07,0x02,0x07,0x0A,0x12,0x27,0x37,0x00,0x0D,0x0E,0x10};
+    static const uint8_t gm2[]  = {0x10,0x0E,0x03,0x03,0x0F,0x06,0x02,0x08,0x0A,0x13,0x26,0x36,0x00,0x0D,0x0E,0x10};
+    static const uint8_t madctl[] = {0xA8};                       // landscape: MY|MV|BGR
 
     lcd_cmd(0xB1, frm1, sizeof frm1);
     lcd_cmd(0xB2, frm1, sizeof frm1);
@@ -191,18 +199,23 @@ static void lcd_init(void)
     lcd_cmd(0xC3, pw4, sizeof pw4);
     lcd_cmd(0xC4, pw5, sizeof pw5);
     lcd_cmd(0xC5, vm1, sizeof vm1);
-    lcd_cmd(0x20, NULL, 0);                                   // INVOFF
-    lcd_cmd(0x36, madctl, sizeof madctl);
+    lcd_cmd(0x21, NULL, 0);                                       // INVON
     lcd_cmd(0x3A, colmod, sizeof colmod);
     lcd_cmd(0xE0, gm1, sizeof gm1);
     lcd_cmd(0xE1, gm2, sizeof gm2);
-    lcd_cmd(0x29, NULL, 0);                                   // DISPON
+    lcd_cmd(0x13, NULL, 0);                                       // NORON
+    vTaskDelay(pdMS_TO_TICKS(10));
+    lcd_cmd(0x29, NULL, 0);                                       // DISPON
+    lcd_cmd(0x36, madctl, sizeof madctl);                         // landscape
+    lcd_cmd(0x29, NULL, 0);                                       // DISPON
 
     fb = heap_caps_malloc(LCD_W * LCD_H * 2, MALLOC_CAP_DMA);
     if (!fb) return;
     memset(fb, 0, LCD_W * LCD_H * 2);
     lcd_ready = true;
     screen_on_since = esp_timer_get_time();
+    screen_on = true;
+    gpio_set_level(LCD_BL, 0);      // aprinde backlight
     ESP_LOGI(TAG, "lcd ok");
 }
 
@@ -268,7 +281,7 @@ static void screen_wake(void)
 {
     screen_on_since = esp_timer_get_time();
     if (!screen_on && lcd_ready) {
-        gpio_set_level(LCD_BL, 1);
+        gpio_set_level(LCD_BL, 0);      // backlight ON (activ-low)
         screen_on = true;
     }
 }
@@ -279,7 +292,7 @@ static void screen_task(void *arg)
     while (1) {
         int64_t idle_ms = (esp_timer_get_time() - screen_on_since) / 1000;
         if (screen_on && idle_ms > (int64_t)CONFIG_SMEG_SCREEN_TIMEOUT_S * 1000) {
-            gpio_set_level(LCD_BL, 0);
+            gpio_set_level(LCD_BL, 1);      // backlight OFF (activ-low)
             screen_on = false;
         }
         if (screen_on && lcd_ready) {
@@ -370,6 +383,44 @@ static void at_handle(char *line)
     if (strcmp(line, "AT+CGSN") == 0 || strcmp(line, "AT+GSN") == 0) {
         cdc_send("\r\n352099001761481\r\nOK\r\n"); return;
     }
+    if (strncmp(line, "AT+SMEGWIFI?", 12) == 0) {
+        char ws[40] = {0}, wp[72] = {0}, resp[140];
+        if (wifi_cfg_load(ws, sizeof ws, wp, sizeof wp)) {
+            snprintf(resp, sizeof resp, "\r\n+SMEGWIFI: \"%s\"\r\nOK\r\n", ws);
+        } else {
+            snprintf(resp, sizeof resp, "\r\n+SMEGWIFI: none\r\nOK\r\n");
+        }
+        cdc_send(resp);
+        return;
+    }
+    if (strncmp(line, "AT+SMEGWIFI=", 12) == 0) {
+        char arg[160];
+        strncpy(arg, line + 12, sizeof(arg) - 1);
+        arg[sizeof(arg) - 1] = 0;
+        char *s1 = arg, *s2 = NULL;
+        if (*s1 == '"') {
+            s1++;
+            char *q = strchr(s1, '"');
+            if (q) { *q = 0; s2 = q + 1; if (*s2 == ',') s2++; if (*s2 == '"') s2++; char *q2 = strrchr(s2, '"'); if (q2) *q2 = 0; }
+        } else {
+            char *cm = strchr(s1, ',');
+            if (cm) { *cm = 0; s2 = cm + 1; }
+        }
+        if (!s2) s2 = "";
+        if (wifi_cfg_save(s1, s2)) {
+            cdc_send("\r\nOK\r\n");
+            wifi_cfg_reboot_later();
+        } else {
+            cdc_send("\r\nERROR\r\n");
+        }
+        return;
+    }
+    if (strncmp(line, "AT+SMEGWIFIRESET", 16) == 0 || strncmp(line, "AT+SMEGRESET", 12) == 0) {
+        wifi_cfg_clear();
+        cdc_send("\r\nOK\r\n");
+        wifi_cfg_reboot_later();
+        return;
+    }
     if (strcmp(line, "AT+CSQ") == 0) { cdc_send("\r\n+CSQ: 20,99\r\n\r\nOK\r\n"); return; }
     if (strcmp(line, "AT+CREG?") == 0) { cdc_send("\r\n+CREG: 0,1\r\n\r\nOK\r\n"); return; }
     if (strcmp(line, "AT+CGREG?") == 0) { cdc_send("\r\n+CGREG: 0,1\r\n\r\nOK\r\n"); return; }
@@ -428,14 +479,18 @@ static void cdc_task(void *arg)
 }
 
 // ---------------- WiFi STA (pentru NAT, mai tarziu) ----------------
+static bool s_has_creds = false;
+
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (s_has_creds) esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        wifi_state = 3;
-        strcpy(wifi_line, "WIFI RETRY");
-        esp_wifi_connect();
+        if (s_has_creds) {
+            wifi_state = 3;
+            strcpy(wifi_line, "WIFI RETRY");
+            esp_wifi_connect();
+        }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = (ip_event_got_ip_t *)data;
         wifi_state = 2;
@@ -450,25 +505,50 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static void wifi_start(void)
 {
-    if (strlen(CONFIG_SMEG_WIFI_SSID) == 0) {
-        strcpy(wifi_line, "WIFI OFF");
-        return;
+    char ssid[33] = {0}, pass[65] = {0};
+    s_has_creds = wifi_cfg_load(ssid, sizeof ssid, pass, sizeof pass);
+    if (!s_has_creds && strlen(CONFIG_SMEG_WIFI_SSID) > 0) {
+        strncpy(ssid, CONFIG_SMEG_WIFI_SSID, sizeof ssid - 1);
+        strncpy(pass, CONFIG_SMEG_WIFI_PASS, sizeof pass - 1);
+        s_has_creds = true;
     }
-    strcpy(wifi_line, "WIFI ...");
-    wifi_state = 1;
+
     esp_netif_t *sta = esp_netif_create_default_wifi_sta();
     ppp_srv_set_sta_netif(sta);
+    esp_netif_create_default_wifi_ap();
+
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_wifi_init(&cfg);
     esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event, NULL, NULL);
     esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event, NULL, NULL);
+
+    wifi_config_t apc = {0};
+    strncpy((char *)apc.ap.ssid, SMEG_AP_SSID, sizeof apc.ap.ssid - 1);
+    strncpy((char *)apc.ap.password, SMEG_AP_PASS, sizeof apc.ap.password - 1);
+    apc.ap.ssid_len = strlen(SMEG_AP_SSID);
+    apc.ap.channel = 1;
+    apc.ap.max_connection = 2;
+    apc.ap.authmode = WIFI_AUTH_WPA2_PSK;
+
     wifi_config_t wc = {0};
-    strncpy((char *)wc.sta.ssid, CONFIG_SMEG_WIFI_SSID, sizeof wc.sta.ssid - 1);
-    strncpy((char *)wc.sta.password, CONFIG_SMEG_WIFI_PASS, sizeof wc.sta.password - 1);
-    wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    esp_wifi_set_mode(WIFI_MODE_STA);
-    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    if (s_has_creds) {
+        strncpy((char *)wc.sta.ssid, ssid, sizeof wc.sta.ssid - 1);
+        strncpy((char *)wc.sta.password, pass, sizeof wc.sta.password - 1);
+        wc.sta.threshold.authmode = pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        esp_wifi_set_mode(WIFI_MODE_APSTA);
+        esp_wifi_set_config(WIFI_IF_STA, &wc);
+        strcpy(wifi_line, "WIFI ...");
+        ip_line[0] = 0;
+        wifi_state = 1;
+    } else {
+        esp_wifi_set_mode(WIFI_MODE_AP);
+        strcpy(wifi_line, "AP " SMEG_AP_SSID);
+        strcpy(ip_line, "192.168.4.1");
+        wifi_state = 0;
+    }
+    esp_wifi_set_config(WIFI_IF_AP, &apc);
     esp_wifi_start();
+    wifi_cfg_start_http();
 }
 
 void app_main(void)

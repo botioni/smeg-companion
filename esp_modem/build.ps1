@@ -5,5 +5,7 @@ if ($args -contains "flash") {
 } else {
     if (-not (Test-Path sdkconfig)) { idf.py set-target esp32s3 }
     idf.py build
-    python -m esptool --chip esp32s3 merge_bin -o build\smeg_modem_merged.bin --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 build\bootloader\bootloader.bin 0x8000 build\partition_table\partition-table.bin 0x10000 build\smeg_modem.bin
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    python -m esptool --chip esp32s3 merge_bin -o build\smeg_modem_merged.bin --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 build\bootloader\bootloader.bin 0x8000 build\partition_table\partition-table.bin 0xf000 build\ota_data_initial.bin 0x20000 build\smeg_modem.bin
 }
+

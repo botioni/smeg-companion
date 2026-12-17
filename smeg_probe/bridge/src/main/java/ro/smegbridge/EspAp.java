@@ -5,20 +5,24 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.wifi.WifiManager;
+import android.net.wifi.WifiNetworkSuggestion;
 import android.net.wifi.WifiNetworkSpecifier;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Collections;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
 /** Conexiune directa la AP-ul ESP (SMEG-MODEM / 192.168.4.1) pentru setari si OTA. */
 final class EspAp {
     static final String SSID = "SMEG-MODEM";
-    static final String PASS = "smeg1234";
+    static final String PASS = "Sm3g!M0dem#2026";
     static final String BASE = "http://192.168.4.1";
 
     interface Cb { void ok(Network net); void fail(String msg); }
@@ -36,6 +40,48 @@ final class EspAp {
     }
     static String base(Context c) { return "http://" + host(c); }
     static boolean autoAp(Context c) { return Bt.prefs(c).getBoolean("esp_ap_auto", true); }
+
+    /** Adauga reteaua AP-ului ESP ca sugestie WiFi (Android se conecteaza automat, ca la o retea salvata). */
+    static void ensureSuggestion(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < 29) return;
+        try {
+            WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) return;
+            String ssid = ssid(ctx), pass = pass(ctx);
+            String oldSsid = Bt.prefs(ctx).getString("esp_sug_ssid", "");
+            String oldPass = Bt.prefs(ctx).getString("esp_sug_pass", "");
+            if (ssid.equals(oldSsid) && pass.equals(oldPass)) return;
+            if (!oldSsid.isEmpty() && oldPass.length() >= 8) {
+                try {
+                    WifiNetworkSuggestion old = new WifiNetworkSuggestion.Builder()
+                            .setSsid(oldSsid).setWpa2Passphrase(oldPass).build();
+                    wm.removeNetworkSuggestions(Collections.singletonList(old));
+                } catch (Exception ignored) { }
+            }
+            WifiNetworkSuggestion.Builder b = new WifiNetworkSuggestion.Builder()
+                    .setSsid(ssid).setWpa2Passphrase(pass);
+            if (Build.VERSION.SDK_INT >= 30) b.setIsAppInteractionRequired(false);
+            int r = wm.addNetworkSuggestions(Collections.singletonList(b.build()));
+            Bt.prefs(ctx).edit().putString("esp_sug_ssid", ssid).putString("esp_sug_pass", pass).apply();
+            android.util.Log.i("EspAp", "network suggestion " + ssid + " -> " + r);
+        } catch (Exception e) {
+            android.util.Log.w("EspAp", "ensureSuggestion: " + e);
+        }
+    }
+
+    static String connectedSsid(Context ctx) {
+        try {
+            WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) return "";
+            String s = wm.getConnectionInfo().getSSID();
+            if (s == null) return "";
+            if (s.startsWith("\"") && s.endsWith("\"") && s.length() > 1) s = s.substring(1, s.length() - 1);
+            if (s.equals("<unknown ssid>")) return "";
+            return s;
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     private static Context appCtx;
     private static final Object BIND_LOCK = new Object();

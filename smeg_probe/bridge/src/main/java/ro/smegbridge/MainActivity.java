@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         PortalServer.initContext(this.getApplicationContext());
+        EspAp.ensureSuggestion(this.getApplicationContext());
 
         ScrollView sc = new ScrollView(this);
         sc.setBackgroundColor(BG);
@@ -200,7 +201,8 @@ public class MainActivity extends Activity {
             try {
                 requestPermissions(new String[]{
                         "android.permission.BLUETOOTH_CONNECT",
-                        "android.permission.BLUETOOTH_SCAN"}, 2);
+                        "android.permission.BLUETOOTH_SCAN",
+                        "android.permission.ACCESS_FINE_LOCATION"}, 2);
             } catch (Exception ignored) { }
         } else {
             try { requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION"}, 2); }
@@ -652,11 +654,14 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
 
+        String curWifi = EspAp.connectedSsid(this);
+        String wifiLine = "\nWiFi telefon: " + (curWifi.isEmpty() ? "(necunoscut)" :
+                (curWifi.equalsIgnoreCase(espSsid()) ? curWifi + "  [conectat la ESP]" : curWifi + " (nu e AP-ul ESP)"));
         String vpnWarn = EspAp.vpnActive(this)
-                ? "\nVPN activ (Tailscale) OK: conecteaza-te la " + espSsid()
-                  + " din setarile WiFi ale telefonului (o data), apoi apasa butonul 1.\n" : "";
+                ? "\nVPN activ (Tailscale): Bridge foloseste HTTP direct; reteaua " + espSsid()
+                  + " e sugerata automat pentru conectare.\n" : "";
         espStatus = label("Apasa \"Conecteaza si citeste starea\" pentru a vorbi cu ESP-ul.\n"
-                + "Retea dongle: " + espSsid() + "  |  parola: " + espPass() + vpnWarn, 12, TEXT, false);
+                + "Retea dongle: " + espSsid() + "  |  parola: " + espPass() + wifiLine + vpnWarn, 12, TEXT, false);
         espStatus.setTypeface(Typeface.MONOSPACE);
         espStatus.setLineSpacing(0, 1.25f);
         espStatus.setBackground(bg(0xFF112A40, 10));
@@ -824,6 +829,7 @@ public class MainActivity extends Activity {
                     .putString("esp_host", host)
                     .putBoolean("esp_ap_auto", auto.isChecked())
                     .apply();
+            EspAp.ensureSuggestion(this.getApplicationContext());
             espRelease();
             toast("Setari AP salvate: " + ssid + " @ " + host);
             if (holder[0] != null) holder[0].dismiss();

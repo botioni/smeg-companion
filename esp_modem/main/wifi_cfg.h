@@ -3,7 +3,7 @@
 #include <stdbool.h>
 
 #define SMEG_AP_SSID "SMEG-MODEM"
-#define SMEG_AP_PASS "smeg1234"
+#define SMEG_AP_PASS "Sm3g!M0dem#2026"
 
 bool wifi_cfg_load(char *ssid, size_t ssid_sz, char *pass, size_t pass_sz);
 bool wifi_cfg_save(const char *ssid, const char *pass);

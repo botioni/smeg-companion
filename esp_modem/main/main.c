@@ -26,6 +26,7 @@
 #include "fw_ver.h"
 #include "wifi_cfg.h"
 #include "ble_srv.h"
+#include "modlog.h"
 
 static const char *TAG = "smegmodem";
 
@@ -543,7 +544,7 @@ static void wifi_start(void)
         ip_line[0] = 0;
         wifi_state = 1;
     } else {
-        esp_wifi_set_mode(WIFI_MODE_AP);
+        esp_wifi_set_mode(WIFI_MODE_APSTA);
         strcpy(wifi_line, "AP " SMEG_AP_SSID);
         strcpy(ip_line, "192.168.4.1");
         wifi_state = 0;
@@ -560,6 +561,7 @@ void app_main(void)
         nvs_flash_erase();
         nvs_flash_init();
     }
+    modlog_init();
     ESP_LOGI(TAG, "SMEG USB modem starting");
     lcd_init();
     esp_netif_init();

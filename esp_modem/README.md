@@ -74,6 +74,17 @@ daca versiunea din APK e mai mare. Daca telefonul nu reuseste sa se conecteze, o
   la 3 s un JSON compact (baterie, charging, semnal, sumar notificari, comenzi, ts).
   Porneste/opreste odata cu serviciul Bridge; starea apare in aplicatie (`BLE: conectat/caut`).
 
+
+## Pagina web pe AP (v0.6)
+
+`http://192.168.4.1/` - dashboard modern (dark, responsive, fara resurse externe):
+- stare live: fw/build/uptime/heap, STA/IP/gateway/RSSI, Bridge, PPP/USB, BLE+pachete, OTA;
+- formular WiFi telefon (SSID/parola), bridge host, timeout display; salvare/sters WiFi;
+- **Scaneaza WiFi** (`GET /api/scan`) - lista retelelor cu RSSI/canal, click pune SSID-ul;
+- **Loguri modem** (`GET /api/logs`) - ultimele 120 linii ESP_LOG live (inel in RAM, timestamp),
+  utili pentru debug AT/PPP/WiFi/BLE/OTA;
+- `/api/status` extins cu `build`, `rssi`, `ch`, `uptime_s`, `heap`.
+
 ## Pinout T-Dongle-S3 (folosit)
 
 | semnal | GPIO |

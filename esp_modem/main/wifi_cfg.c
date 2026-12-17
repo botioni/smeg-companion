@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <stdarg.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -19,6 +20,10 @@
 #include "ota.h"
 #include "ppp_srv.h"
 #include "ble_srv.h"
+#include "modlog.h"
+#include "web_page.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
 
 int smeg_usb_connected(void);
 
@@ -168,6 +173,11 @@ static void jesc(char *dst, size_t dst_sz, const char *src)
     dst[o] = 0;
 }
 
+static void hdr_cors(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+}
+
 static bool get_param(httpd_req_t *req, const char *key, char *out, size_t outsz)
 {
     size_t ql = httpd_req_get_url_query_len(req) + 1;
@@ -180,34 +190,11 @@ static bool get_param(httpd_req_t *req, const char *key, char *out, size_t outsz
     return true;
 }
 
-static const char *FORM_HTML =
-    "<!doctype html><html><head><meta charset='utf-8'>"
-    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-    "<title>SMEG-MODEM</title>"
-    "<style>body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:18px}"
-    "h1{font-size:20px;color:#38bdf8}h2{font-size:15px;color:#38bdf8;margin-top:22px}"
-    "label{display:block;margin:10px 0 4px;font-size:13px;color:#aaa}"
-    "input{width:100%;box-sizing:border-box;padding:10px;font-size:15px;border-radius:8px;"
-    "border:1px solid #333;background:#1b1b1b;color:#fff}"
-    "button{margin-top:16px;width:100%;padding:12px;font-size:15px;border-radius:8px;border:0;"
-    "background:#1d5fbf;color:#fff}small{color:#888}</style></head><body>"
-    "<h1>SMEG-MODEM</h1>"
-    "<form method='GET' action='/save'>"
-    "<h2>WiFi telefon / router (STA)</h2>"
-    "<label>Nume retea (SSID)</label><input name='ssid' maxlength='31'>"
-    "<label>Parola</label><input name='pass' type='password' maxlength='63'>"
-    "<h2>Setari modem</h2>"
-    "<label>Bridge host (optional, gol = gateway WiFi)</label><input name='bridge' maxlength='47'>"
-    "<label>Stinge display dupa (secunde)</label><input name='timeout' inputmode='numeric' placeholder='180'>"
-    "<button type='submit'>Salveaza</button></form>"
-    "<p><small>API: /api/status, /api/settings, POST /api/ota</small></p>"
-    "</body></html>";
-
 static esp_err_t http_root(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, FORM_HTML, HTTPD_RESP_USE_STRLEN);
+    return httpd_resp_send(req, WEB_UI_HTML, HTTPD_RESP_USE_STRLEN);
 }
 
 static void apply_settings(httpd_req_t *req, bool *wifi_changed, bool *any)
@@ -215,6 +202,12 @@ static void apply_settings(httpd_req_t *req, bool *wifi_changed, bool *any)
     char ssid[64], pass[96], buf[64];
     if (wifi_changed) *wifi_changed = false;
     if (any) *any = false;
+    if (get_param(req, "reset", buf, sizeof buf) && strcmp(buf, "1") == 0) {
+        wifi_cfg_clear();
+        if (wifi_changed) *wifi_changed = true;
+        if (any) *any = true;
+        return;
+    }
     if (get_param(req, "ssid", ssid, sizeof ssid) && ssid[0]) {
         if (!get_param(req, "pass", pass, sizeof pass)) pass[0] = 0;
         if (wifi_cfg_save(ssid, pass)) {
@@ -270,19 +263,26 @@ static void build_status_json(char *js, size_t jsz)
     jesc(ssid_j, sizeof ssid_j, ssid);
     int ppp = ppp_srv_running() ? 1 : 0;
     int usb = smeg_usb_connected() ? 1 : 0;
+    int rssi = 0, ch = 0;
+    if (sta_ok) {
+        wifi_ap_record_t apinfo;
+        if (esp_wifi_sta_get_ap_info(&apinfo) == ESP_OK) { rssi = apinfo.rssi; ch = apinfo.primary; }
+    }
     snprintf(js, jsz,
-             "{\"fw\":%d,\"fw_str\":\"%s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
+             "{\"fw\":%d,\"fw_str\":\"%s\",\"build\":\"%s %s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
-             "\"ppp\":%d,\"usb\":%d,\"timeout\":%d,\"ble\":%d,\"ble_count\":%u,\"ota\":\"%s\"}",
-             SMEG_FW_VERSION, SMEG_FW_VERSION_STR, SMEG_AP_SSID,
+             "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
+             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\"}",
+             SMEG_FW_VERSION, SMEG_FW_VERSION_STR, __DATE__, __TIME__, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
-             ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
-             (unsigned)ble_srv_count(), ota_s);
+             rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
+             (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
+             (unsigned)esp_get_free_heap_size(), ota_s);
 }
 
 static esp_err_t http_status(httpd_req_t *req)
 {
-    char js[1024];
+    char js[1536];
     build_status_json(js, sizeof js);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
@@ -348,6 +348,88 @@ static esp_err_t http_phone(httpd_req_t *req)
     return r;
 }
 
+static void json_app(char *buf, size_t sz, size_t *len, const char *fmt, ...)
+{
+    if (*len + 1 >= sz) return;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf + *len, sz - *len, fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        if ((size_t)n >= sz - *len) *len = sz - 1;
+        else *len += (size_t)n;
+    }
+}
+
+static esp_err_t http_scan(httpd_req_t *req)
+{
+    wifi_scan_config_t sc = {0};
+    sc.show_hidden = 0;
+    esp_err_t e = esp_wifi_scan_start(&sc, true);
+    if (e != ESP_OK) {
+        char err[96];
+        snprintf(err, sizeof err, "{\"ok\":false,\"err\":\"scan %d\",\"items\":[]}", (int)e);
+        httpd_resp_set_type(req, "application/json; charset=utf-8");
+        hdr_cors(req);
+        return httpd_resp_sendstr(req, err);
+    }
+    uint16_t num = 0;
+    esp_wifi_scan_get_ap_num(&num);
+    if (num > 20) num = 20;
+    wifi_ap_record_t *recs = calloc(num ? num : 1, sizeof(wifi_ap_record_t));
+    if (!recs) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"items\":[]}");
+    }
+    uint16_t got = num;
+    if (num > 0) esp_wifi_scan_get_ap_records(&got, recs);
+    // sortare descrescatoare dupa RSSI
+    for (uint16_t i = 0; i < got; i++) {
+        for (uint16_t j = i + 1; j < got; j++) {
+            if (recs[j].rssi > recs[i].rssi) {
+                wifi_ap_record_t t = recs[i]; recs[i] = recs[j]; recs[j] = t;
+            }
+        }
+    }
+    char *out = malloc(6144);
+    if (!out) { free(recs); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
+    size_t len = 0;
+    json_app(out, 6144, &len, "{\"ok\":true,\"items\":[");
+    int added = 0;
+    for (uint16_t i = 0; i < got && added < 15; i++) {
+        char ssid_j[100];
+        jesc(ssid_j, sizeof ssid_j, (const char *)recs[i].ssid);
+        json_app(out, 6144, &len, "%s{\"ssid\":\"%s\",\"rssi\":%d,\"ch\":%d,\"auth\":%d}",
+                 added ? "," : "", ssid_j, recs[i].rssi, recs[i].primary,
+                 (int)recs[i].authmode);
+        added++;
+    }
+    json_app(out, 6144, &len, "]}");
+    free(recs);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    hdr_cors(req);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, out, len);
+    free(out);
+    return r;
+}
+
+static esp_err_t http_logs(httpd_req_t *req)
+{
+    char *buf = malloc(20480);
+    if (!buf) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "no mem");
+    }
+    size_t n = modlog_dump(buf, 20480);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    hdr_cors(req);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, buf, n);
+    free(buf);
+    return r;
+}
+
 static esp_err_t http_ota(httpd_req_t *req)
 {
     if (req->method != HTTP_POST) {
@@ -397,7 +479,7 @@ void wifi_cfg_start_http(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.lru_purge_enable = true;
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 10;
+    cfg.max_uri_handlers = 14;
     if (httpd_start(&s_srv, &cfg) != ESP_OK) {
         ESP_LOGW(TAG, "httpd start fail");
         s_srv = NULL;
@@ -409,11 +491,15 @@ void wifi_cfg_start_http(void)
     httpd_uri_t u4 = { .uri = "/api/settings", .method = HTTP_GET, .handler = http_settings };
     httpd_uri_t u5 = { .uri = "/api/ota", .method = HTTP_POST, .handler = http_ota };
     httpd_uri_t u6 = { .uri = "/api/phone", .method = HTTP_GET, .handler = http_phone };
+    httpd_uri_t u7 = { .uri = "/api/scan", .method = HTTP_GET, .handler = http_scan };
+    httpd_uri_t u8 = { .uri = "/api/logs", .method = HTTP_GET, .handler = http_logs };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
     httpd_register_uri_handler(s_srv, &u3);
     httpd_register_uri_handler(s_srv, &u4);
     httpd_register_uri_handler(s_srv, &u5);
     httpd_register_uri_handler(s_srv, &u6);
+    httpd_register_uri_handler(s_srv, &u7);
+    httpd_register_uri_handler(s_srv, &u8);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }

@@ -16,6 +16,7 @@
 #include "wifi_cfg.h"
 
 static const char *TAG = "ota";
+extern void smeg_screen_wake(void);
 
 static char s_gw[48];
 static volatile int s_state;
@@ -172,6 +173,7 @@ static esp_err_t do_update(const char *host)
     int written = 0, n = 0;
     s_state = ST_DOWN;
     s_progress = 0;
+    smeg_screen_wake();
     while ((n = esp_http_client_read(c, (char *)buf, 4096)) > 0) {
         e = esp_ota_write(h, buf, n);
         if (e != ESP_OK) {
@@ -183,6 +185,7 @@ static esp_err_t do_update(const char *host)
             s_progress = (written * 100) / clen;
             if (s_progress > 99) s_progress = 99;
         }
+        smeg_screen_wake();
     }
     free(buf);
     esp_http_client_cleanup(c);
@@ -210,6 +213,7 @@ static esp_err_t do_update(const char *host)
     }
     s_progress = 100;
     s_state = ST_DONE;
+    smeg_screen_wake();
     ESP_LOGI(TAG, "OTA OK (%d bytes), restart", written);
     vTaskDelay(pdMS_TO_TICKS(1500));
     esp_restart();
@@ -235,6 +239,7 @@ bool ota_ap_begin(size_t len)
     s_ap_busy = true;
     s_state = ST_AP;
     s_progress = 0;
+    smeg_screen_wake();
     ESP_LOGI(TAG, "OTA AP start (%u bytes)", (unsigned)len);
     return true;
 }
@@ -252,6 +257,7 @@ bool ota_ap_write(const void *data, size_t len)
         s_progress = (s_ap_written * 100) / s_ap_total;
         if (s_progress > 99) s_progress = 99;
     }
+    smeg_screen_wake();
     return true;
 }
 
@@ -269,6 +275,7 @@ bool ota_ap_finish(void)
     }
     s_progress = 100;
     s_state = ST_DONE;
+    smeg_screen_wake();
     ESP_LOGI(TAG, "OTA AP OK (%d bytes)", s_ap_written);
     return true;
 }

@@ -281,7 +281,7 @@ static char wifi_line[24] = "WIFI OFF";
 static char ip_line[24] = "-";
 static int wifi_state = 0;              // 0 off, 1 connecting, 2 got ip, 3 fail
 
-static void screen_wake(void)
+void smeg_screen_wake(void)
 {
     screen_on_since = esp_timer_get_time();
     if (!screen_on && lcd_ready) {
@@ -369,7 +369,7 @@ static void at_handle(char *line)
     at_count++;
     strncpy(last_at, line, sizeof(last_at) - 1);
     last_at[sizeof(last_at) - 1] = 0;
-    screen_wake();
+    smeg_screen_wake();
     ESP_LOGI(TAG, "AT: %s", line);
 
     if (strcmp(line, "AT") == 0) { cdc_send("\r\nOK\r\n"); return; }
@@ -442,7 +442,7 @@ static void at_handle(char *line)
         in_ppp = 1;
         ppp_state = 1;
         ppp_srv_start();
-        screen_wake();
+        smeg_screen_wake();
         ESP_LOGI(TAG, "PPP requested");
         return;
     }
@@ -459,7 +459,7 @@ static void cdc_task(void *arg)
     while (1) {
         if (xQueueReceive(cdc_q, &m, portMAX_DELAY)) {
             usb_connected = 1;
-            screen_wake();
+            smeg_screen_wake();
             if (in_ppp) {
                 ppp_srv_input(m.buf, m.len);
                 continue;

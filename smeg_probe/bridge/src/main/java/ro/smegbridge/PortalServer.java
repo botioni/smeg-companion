@@ -56,6 +56,10 @@ final class PortalServer {
         return "http://" + (ip == null ? "127.0.0.1" : ip) + ":" + PORT;
     }
 
+    static void initContext(Context c) {
+        if (ctx == null && c != null) ctx = c.getApplicationContext();
+    }
+
     static synchronized String start(Context c) {
         ctx = c.getApplicationContext();
         Telnet.init(ctx);
@@ -483,6 +487,7 @@ final class PortalServer {
     }
 
     private static byte[] assetBytes(String name) {
+        if (ctx == null) return null;
         try (java.io.InputStream in = ctx.getAssets().open(name)) {
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
             byte[] b = new byte[8192];

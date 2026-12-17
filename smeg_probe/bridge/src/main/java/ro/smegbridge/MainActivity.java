@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        PortalServer.initContext(this.getApplicationContext());
 
         ScrollView sc = new ScrollView(this);
         sc.setBackgroundColor(BG);
@@ -151,42 +152,12 @@ public class MainActivity extends Activity {
             toast(on ? "Shell activ" : "Shell oprit");
         });
         root.addView(shSw);
-        android.widget.Switch pgSw = new android.widget.Switch(this);
-        pgSw.setText("Serveste pagina din telefon (doar teste)");
-        pgSw.setTextColor(TEXT);
-        pgSw.setTextSize(13);
-        pgSw.setChecked(Bt.prefs(this).getBoolean("serve_page", false));
-        pgSw.setOnCheckedChangeListener((btn, on) -> {
-            Bt.prefs(this).edit().putBoolean("serve_page", on).apply();
-            toast(on ? "Pagina servita din telefon" : "Pagina doar din unitate");
-        });
-        root.addView(pgSw);
         root.addView(button("Unitate Bluetooth (ce declanseaza)", false, this::pickBluetooth), lp(6, 4));
-        root.addView(button("Offset pagina (sus / stanga)", false, this::editOffset), lp(6, 4));
-        root.addView(button("Sursa paginii (URL live, gol = din APK)", false, () -> {
-            EditText e = input("http://192.168.100.125:8010/car.html");
-            e.setText(Bt.prefs(this).getString("page_url", ""));
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Sursa paginii")
-                    .setMessage("Daca pui un URL, Bridge ia pagina de acolo la fiecare reincarcare "
-                            + "(editare live de pe PC). Lasa gol pentru pagina din aplicatie.")
-                    .setView(e)
-                    .setPositiveButton("Salveaza", (d, w) -> {
-                        Bt.prefs(this).edit().putString("page_url", e.getText().toString().trim()).apply();
-                        toast("Sursa salvata");
-                    })
-                    .setNegativeButton("Anuleaza", null)
-                    .show();
-        }), lp(6, 4));
         root.addView(button("Acces la notificari", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
             catch (Exception ignored) { }
-        }), lp(6, 6));
-        root.addView(button("Modem ESP (WiFi AP): setari / OTA", false, this::showEspDialog), lp(6, 4));
-        root.addView(button("Deschide Google Maps", false, () -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q="))); }
-            catch (Exception e) { toast("Nu pot deschide Maps: " + e); }
-        }), lp(6, 16));
+        }), lp(6, 4));
+        root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 16));
 
         // location card
         LinearLayout loc = new LinearLayout(this);

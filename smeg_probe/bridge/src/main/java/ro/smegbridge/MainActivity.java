@@ -43,6 +43,10 @@ public class MainActivity extends Activity {
     private Button toggle;
     private EditText lat, lng, label;
 
+    private String espSsid() { return EspAp.ssid(this); }
+    private String espPass() { return EspAp.pass(this); }
+    private String espBase() { return EspAp.base(this); }
+
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
     private GradientDrawable bg(int color, int radiusDp) {
@@ -598,14 +602,14 @@ public class MainActivity extends Activity {
     private interface EspAction { void run(Network net); }
 
     private void espWithNet(EspAction act) {
-        if (EspAp.vpnActive(this)) {
-            // VPN activ: nu incercam bind pe WiFi (EPERM); mergem direct ca browserul,
-            // telefonul trebuie sa fie conectat la SMEG-MODEM din setarile WiFi.
+        if (EspAp.vpnActive(this) || !EspAp.autoAp(this)) {
+            // VPN activ sau auto-connect oprit: mergem direct ca browserul
+            // (telefonul trebuie sa fie deja conectat la AP-ul ESP sau in acelasi WiFi).
             act.run(null);
             return;
         }
         if (espNet != null) { act.run(espNet); return; }
-        espSay("Ma conectez la " + EspAp.SSID + "... accepta dialogul Android.");
+        espSay("Ma conectez la " + espSsid() + "... accepta dialogul Android.");
         espCb = EspAp.request(this, new EspAp.Cb() {
             @Override public void ok(Network net) {
                 espNet = net;
@@ -613,8 +617,8 @@ public class MainActivity extends Activity {
             }
             @Override public void fail(String msg) {
                 espCb = null;
-                espSay(msg + "\n\nApasa \"Deschide setarile WiFi\" si alege " + EspAp.SSID
-                        + " (parola " + EspAp.PASS + ").");
+                espSay(msg + "\n\nApasa \"Deschide setarile WiFi\" si alege " + espSsid()
+                        + " (parola " + espPass() + ").");
             }
         });
     }
@@ -649,10 +653,10 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
 
         String vpnWarn = EspAp.vpnActive(this)
-                ? "\nVPN activ (Tailscale) OK: conecteaza-te la " + EspAp.SSID
+                ? "\nVPN activ (Tailscale) OK: conecteaza-te la " + espSsid()
                   + " din setarile WiFi ale telefonului (o data), apoi apasa butonul 1.\n" : "";
         espStatus = label("Apasa \"Conecteaza si citeste starea\" pentru a vorbi cu ESP-ul.\n"
-                + "Retea dongle: " + EspAp.SSID + "  |  parola: " + EspAp.PASS + vpnWarn, 12, TEXT, false);
+                + "Retea dongle: " + espSsid() + "  |  parola: " + espPass() + vpnWarn, 12, TEXT, false);
         espStatus.setTypeface(Typeface.MONOSPACE);
         espStatus.setLineSpacing(0, 1.25f);
         espStatus.setBackground(bg(0xFF112A40, 10));
@@ -661,12 +665,17 @@ public class MainActivity extends Activity {
         espStatus.setMinHeight(dp(120));
         box.addView(espStatus, lp(0, 12));
 
+        box.addView(button("Pagina ESP (dashboard, WiFi, scan, loguri)", true, () -> {
+            try { startActivity(new Intent(this, EspWebActivity.class)); }
+            catch (Exception e) { toast("Eroare pagina: " + e); }
+        }), lp(0, 8));
+
         box.addView(button("1. Conecteaza si citeste starea", true, () -> {
             espRelease();
             espWithNet(net -> new Thread(() -> {
                 try {
                     espSay("Conectat la WiFi. Citesc /api/status...");
-                    String js = EspAp.get(net, EspAp.BASE + "/api/status", 5000);
+                    String js = EspAp.get(net, espBase() + "/api/status", 5000);
                     org.json.JSONObject o = new org.json.JSONObject(js);
                     String st = "FIRMWARE ESP : v" + o.optInt("fw") + " (" + o.optString("fw_str") + ")"
                             + "\nAP           : " + o.optString("ap") + " -> " + o.optString("ap_ip")
@@ -684,13 +693,14 @@ public class MainActivity extends Activity {
                     espSay(st);
                 } catch (Exception e) {
                     espSay("Eroare citire status:\n" + e
-                            + (EspAp.vpnActive(MainActivity.this) ? "\n\nEsti conectat la WiFi-ul SMEG-MODEM? Daca nu: Deschide setarile WiFi si alege " + EspAp.SSID + "." : "")
+                            + (EspAp.vpnActive(MainActivity.this) ? "\n\nEsti conectat la WiFi-ul SMEG-MODEM? Daca nu: Deschide setarile WiFi si alege " + espSsid() + "." : "")
                             + "\n\nDaca ESP-ul e pe firmware vechi (v0.3), nu are /api/status - trebuie flash v0.5 o data.");
                 }
             }).start());
         }), lp(0, 8));
 
         box.addView(button("2. Setari ESP (WiFi telefon / bridge / display)", false, this::espSettingsDialog), lp(0, 8));
+        box.addView(button("Setari conexiune AP ESP (SSID / IP / auto)", false, this::espApSettingsDialog), lp(0, 8));
         box.addView(button("3. Actualizeaza firmware ESP (OTA prin AP)", false, this::espOtaAction), lp(0, 8));
         box.addView(button("Deschide setarile WiFi ale telefonului", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
@@ -704,7 +714,7 @@ public class MainActivity extends Activity {
             }
         }), lp(0, 8));
 
-        TextView note = label("Android va cere confirmare pentru conectarea la " + EspAp.SSID
+        TextView note = label("Android va cere confirmare pentru conectarea la " + espSsid()
                 + ". Dupa setari, ESP-ul reporneste si revine in WiFi-ul telefonului (daca e salvat).",
                 11, MUTED, false);
         note.setLineSpacing(0, 1.25f);
@@ -747,7 +757,7 @@ public class MainActivity extends Activity {
             Bt.prefs(this).edit().putInt("esp_timeout", timeout).apply();
             if (ssid.isEmpty() && bridge.isEmpty()) { toast("Completeaza SSID sau bridge host."); return; }
             try {
-                StringBuilder url = new StringBuilder(EspAp.BASE).append("/api/settings?");
+                StringBuilder url = new StringBuilder(espBase()).append("/api/settings?");
                 if (!ssid.isEmpty()) {
                     url.append("ssid=").append(java.net.URLEncoder.encode(ssid, "UTF-8"))
                        .append("&pass=").append(java.net.URLEncoder.encode(pass, "UTF-8")).append("&");
@@ -774,11 +784,63 @@ public class MainActivity extends Activity {
         d.show();
     }
 
+    private void espApSettingsDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        box.addView(label("SSID AP ESP", 11, MUTED, false));
+        EditText eSsid = input("SMEG-MODEM");
+        eSsid.setText(EspAp.ssid(this));
+        box.addView(eSsid, lp(0, 8));
+        box.addView(label("Parola AP ESP", 11, MUTED, false));
+        EditText ePass = input("smeg1234");
+        ePass.setText(EspAp.pass(this));
+        box.addView(ePass, lp(0, 8));
+        box.addView(label("IP / host ESP (AP sau WiFi local)", 11, MUTED, false));
+        EditText eHost = input("192.168.4.1");
+        eHost.setText(EspAp.host(this));
+        box.addView(eHost, lp(0, 8));
+
+        android.widget.CheckBox auto = new android.widget.CheckBox(this);
+        auto.setText("Conecteaza automat la AP-ul ESP (WifiNetworkSpecifier)");
+        auto.setTextColor(TEXT);
+        auto.setTextSize(12);
+        auto.setChecked(EspAp.autoAp(this));
+        box.addView(auto, lp(0, 8));
+        box.addView(label("Daca ESP-ul e conectat la un WiFi si il accesezi prin IP-ul lui din acel WiFi, "
+                + "debifeaza auto-connect si pune IP-ul ESP aici. Cu VPN/Tailscale pornit, Bridge foloseste "
+                + "oricum HTTP direct, ca browserul (conecteaza-te la WiFi-ul ESP).", 11, MUTED, false), lp(0, 10));
+
+        Dialog[] holder = new Dialog[1];
+        box.addView(button("Salveaza", true, () -> {
+            String ssid = eSsid.getText().toString().trim();
+            String pass = ePass.getText().toString();
+            String host = eHost.getText().toString().trim();
+            if (ssid.isEmpty()) ssid = EspAp.SSID;
+            if (host.isEmpty()) host = "192.168.4.1";
+            Bt.prefs(this).edit()
+                    .putString("esp_ap_ssid", ssid)
+                    .putString("esp_ap_pass", pass)
+                    .putString("esp_host", host)
+                    .putBoolean("esp_ap_auto", auto.isChecked())
+                    .apply();
+            espRelease();
+            toast("Setari AP salvate: " + ssid + " @ " + host);
+            if (holder[0] != null) holder[0].dismiss();
+            if (espDlg != null) { espDlg.dismiss(); showEspDialog(); }
+        }), lp(0, 8));
+        box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
+
+        Dialog d = darkDialog("Conexiune AP ESP", box);
+        holder[0] = d;
+        d.show();
+    }
+
     private void espOtaAction() {
         espWithNet(net -> new Thread(() -> {
             try {
                 espSay("Conectat. Verific versiunea ESP...");
-                String js = EspAp.get(net, EspAp.BASE + "/api/status", 5000);
+                String js = EspAp.get(net, espBase() + "/api/status", 5000);
                 int devFw = new org.json.JSONObject(js).optInt("fw", 0);
                 int assetFw = EspAp.assetFwVersion(this);
                 if (assetFw <= 0) { espSay("Lipseste manifest firmware in APK."); return; }
@@ -791,13 +853,13 @@ public class MainActivity extends Activity {
                 espSay("Trimit firmware v" + assetFw + " catre ESP (" + (fw.length / 1024) + " KB)...\n"
                         + "Nu inchide aplicatia; dureaza cateva secunde.");
                 long t0 = System.currentTimeMillis();
-                String resp = EspAp.post(net, EspAp.BASE + "/api/ota", fw, "application/octet-stream");
+                String resp = EspAp.post(net, espBase() + "/api/ota", fw, "application/octet-stream");
                 long dt = System.currentTimeMillis() - t0;
                 espSay("OTA trimis in " + dt + " ms: " + resp + "\nESP-ul reporneste cu v" + assetFw + ".");
                 espRelease();
             } catch (Exception e) {
                 espSay("Eroare OTA:\n" + e
-                        + (EspAp.vpnActive(MainActivity.this) ? "\n\nEsti conectat la WiFi-ul SMEG-MODEM? Daca nu: Deschide setarile WiFi si alege " + EspAp.SSID + "." : "")
+                        + (EspAp.vpnActive(MainActivity.this) ? "\n\nEsti conectat la WiFi-ul SMEG-MODEM? Daca nu: Deschide setarile WiFi si alege " + espSsid() + "." : "")
                         + "\n\nVerifica sa fie dongle-ul pe v0.4+; pe v0.3 nu exista /api/ota.");
             }
         }).start());

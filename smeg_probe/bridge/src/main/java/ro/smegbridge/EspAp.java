@@ -23,6 +23,20 @@ final class EspAp {
 
     interface Cb { void ok(Network net); void fail(String msg); }
 
+    static String ssid(Context c) { return Bt.prefs(c).getString("esp_ap_ssid", SSID); }
+    static String pass(Context c) { return Bt.prefs(c).getString("esp_ap_pass", PASS); }
+    static String host(Context c) {
+        String h = Bt.prefs(c).getString("esp_host", "192.168.4.1");
+        if (h == null || h.trim().isEmpty()) h = "192.168.4.1";
+        h = h.trim();
+        if (h.startsWith("http://")) h = h.substring(7);
+        if (h.startsWith("https://")) h = h.substring(8);
+        while (h.endsWith("/")) h = h.substring(0, h.length() - 1);
+        return h;
+    }
+    static String base(Context c) { return "http://" + host(c); }
+    static boolean autoAp(Context c) { return Bt.prefs(c).getBoolean("esp_ap_auto", true); }
+
     private static Context appCtx;
     private static final Object BIND_LOCK = new Object();
 
@@ -34,8 +48,8 @@ final class EspAp {
         ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) { h.post(() -> cb.fail("Fara ConnectivityManager")); return null; }
         WifiNetworkSpecifier spec = new WifiNetworkSpecifier.Builder()
-                .setSsid(SSID)
-                .setWpa2Passphrase(PASS)
+                .setSsid(ssid(ctx))
+                .setWpa2Passphrase(pass(ctx))
                 .build();
         NetworkRequest req = new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -52,7 +66,7 @@ final class EspAp {
             @Override public void onUnavailable() {
                 if (done) return;
                 done = true;
-                h.post(() -> cb.fail("Nu m-am putut conecta la " + SSID));
+                h.post(() -> cb.fail("Nu m-am putut conecta la " + ssid(ctx)));
             }
         };
         try {

@@ -91,6 +91,18 @@ final class EspAp {
         return bo.toByteArray();
     }
 
+    static boolean vpnActive(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Network n = cm.getActiveNetwork();
+            NetworkCapabilities c = n == null ? null : cm.getNetworkCapabilities(n);
+            return c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static boolean isBindError(Throwable t) {
         while (t != null) {
             String m = t.getMessage();

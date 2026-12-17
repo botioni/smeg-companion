@@ -607,7 +607,11 @@ public class MainActivity extends Activity {
             }
             @Override public void fail(String msg) {
                 espCb = null;
-                espSay(msg + "\nApasa \"Deschide setarile WiFi\" si alege " + EspAp.SSID
+                String tip = EspAp.vpnActive(MainActivity.this)
+                        ? "\n\nATENTIE: ai VPN activ (Tailscale?) - Android nu lasa aplicatia sa intre pe "
+                          + "WiFi-ul SMEG-MODEM cat timp VPN-ul e pornit. Opreste VPN-ul si reincearca."
+                        : "";
+                espSay(msg + tip + "\n\nApasa \"Deschide setarile WiFi\" si alege " + EspAp.SSID
                         + " (parola " + EspAp.PASS + ").");
             }
         });
@@ -642,8 +646,10 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
 
+        String vpnWarn = EspAp.vpnActive(this)
+                ? "\nATENTIE: VPN activ (Tailscale?) - opreste VPN-ul cat folosesti OTA/setarile ESP!\n" : "";
         espStatus = label("Apasa \"Conecteaza si citeste starea\" pentru a vorbi cu ESP-ul.\n"
-                + "Retea dongle: " + EspAp.SSID + "  |  parola: " + EspAp.PASS, 12, TEXT, false);
+                + "Retea dongle: " + EspAp.SSID + "  |  parola: " + EspAp.PASS + vpnWarn, 12, TEXT, false);
         espStatus.setTypeface(Typeface.MONOSPACE);
         espStatus.setLineSpacing(0, 1.25f);
         espStatus.setBackground(bg(0xFF112A40, 10));
@@ -674,8 +680,9 @@ public class MainActivity extends Activity {
                             + "\nOTA          : " + o.optString("ota");
                     espSay(st);
                 } catch (Exception e) {
-                    espSay("Eroare citire status:\n" + e + "\n\nDaca ESP-ul e pe firmware vechi (v0.3), "
-                            + "nu are /api/status - trebuie flash v0.5 o data.");
+                    espSay("Eroare citire status:\n" + e
+                            + (EspAp.vpnActive(MainActivity.this) ? "\n\nVPN activ (Tailscale?) - opreste-l si reincearca!" : "")
+                            + "\n\nDaca ESP-ul e pe firmware vechi (v0.3), nu are /api/status - trebuie flash v0.5 o data.");
                 }
             }).start());
         }), lp(0, 8));
@@ -685,6 +692,13 @@ public class MainActivity extends Activity {
         box.addView(button("Deschide setarile WiFi ale telefonului", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
             catch (Exception ignored) { }
+        }), lp(0, 8));
+        box.addView(button("Deschide setarile VPN (Tailscale)", false, () -> {
+            try { startActivity(new Intent(Settings.ACTION_VPN_SETTINGS)); }
+            catch (Exception e) {
+                try { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
+                catch (Exception ignored) { }
+            }
         }), lp(0, 8));
 
         TextView note = label("Android va cere confirmare pentru conectarea la " + EspAp.SSID
@@ -779,8 +793,9 @@ public class MainActivity extends Activity {
                 espSay("OTA trimis in " + dt + " ms: " + resp + "\nESP-ul reporneste cu v" + assetFw + ".");
                 espRelease();
             } catch (Exception e) {
-                espSay("Eroare OTA:\n" + e + "\n\nVerifica sa fie dongle-ul pe v0.4+; pe v0.3 "
-                        + "nu exista /api/ota - trebuie un flash manual o data.");
+                espSay("Eroare OTA:\n" + e
+                        + (EspAp.vpnActive(MainActivity.this) ? "\n\nVPN activ (Tailscale?) - opreste-l si reincearca!" : "")
+                        + "\n\nVerifica sa fie dongle-ul pe v0.4+; pe v0.3 nu exista /api/ota.");
             }
         }).start());
     }

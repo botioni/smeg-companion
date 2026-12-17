@@ -2,6 +2,10 @@ package ro.smegbridge;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Window;
 import android.net.Network;
 import android.content.Intent;
 import android.graphics.Color;
@@ -12,6 +16,7 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -607,7 +612,7 @@ public class MainActivity extends Activity {
     private Network espNet;
     private android.net.ConnectivityManager.NetworkCallback espCb;
     private TextView espStatus;
-    private AlertDialog espDlg;
+    private Dialog espDlg;
 
     private void espSay(String s) {
         ui.post(() -> { if (espStatus != null) espStatus.setText(s); });
@@ -637,132 +642,174 @@ public class MainActivity extends Activity {
         });
     }
 
+    private Dialog darkDialog(String title, View content) {
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(bg(CARD, 14));
+        int pad = dp(16);
+        root.setPadding(pad, pad, pad, pad);
+        TextView t = label(title, 18, TEXT, true);
+        root.addView(t, lp(0, 10));
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.addView(content, new ScrollView.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(sv, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            int sh = getResources().getDisplayMetrics().heightPixels;
+            w.setLayout((int) (sw * 0.94), Math.min((int) (sh * 0.86), ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return d;
+    }
+
     private void showEspDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(10), dp(18), dp(4));
 
-        espStatus = label("Retea dongle: " + EspAp.SSID + " (parola " + EspAp.PASS + ")\n"
-                + "Aplicatia se conecteaza la AP-ul ESP pentru setari si OTA.", 12, TEXT, false);
+        espStatus = label("Apasa \"Conecteaza si citeste starea\" pentru a vorbi cu ESP-ul.\n"
+                + "Retea dongle: " + EspAp.SSID + "  |  parola: " + EspAp.PASS, 12, TEXT, false);
+        espStatus.setTypeface(Typeface.MONOSPACE);
         espStatus.setLineSpacing(0, 1.25f);
-        box.addView(espStatus, lp(0, 8));
+        espStatus.setBackground(bg(0xFF112A40, 10));
+        espStatus.setPadding(dp(10), dp(10), dp(10), dp(10));
+        espStatus.setTextIsSelectable(true);
+        espStatus.setMinHeight(dp(120));
+        box.addView(espStatus, lp(0, 12));
 
-        box.addView(button("Conecteaza si citeste starea", true, () -> {
+        box.addView(button("1. Conecteaza si citeste starea", true, () -> {
             espRelease();
             espWithNet(net -> new Thread(() -> {
                 try {
+                    espSay("Conectat la WiFi. Citesc /api/status...");
                     String js = EspAp.get(net, EspAp.BASE + "/api/status", 5000);
                     org.json.JSONObject o = new org.json.JSONObject(js);
-                    String st = "Firmware ESP: v" + o.optInt("fw") + " (" + o.optString("fw_str") + ")"
-                            + "\nAP: " + o.optString("ap") + " -> " + o.optString("ap_ip")
-                            + "\nSTA: " + (o.optBoolean("sta") ? "conectat la " + o.optString("ssid")
-                                + " / " + o.optString("ip") + " (gw " + o.optString("gw") + ")"
+                    String st = "FIRMWARE ESP : v" + o.optInt("fw") + " (" + o.optString("fw_str") + ")"
+                            + "\nAP           : " + o.optString("ap") + " -> " + o.optString("ap_ip")
+                            + "\nSTA          : " + (o.optBoolean("sta") ? "conectat la " + o.optString("ssid")
+                                + "\n               IP " + o.optString("ip") + "  gw " + o.optString("gw")
                                 : "neconectat" + (o.optString("ssid").isEmpty() ? " (fara WiFi salvat)"
                                     : " (" + o.optString("ssid") + ")"))
-                            + "\nBridge: " + o.optString("bridge")
-                            + "\nPPP: " + (o.optInt("ppp") == 1 ? "RUNNING" : "oprit")
-                            + ", USB: " + (o.optInt("usb") == 1 ? "CDC" : "wait")
-                            + "\nOTA: " + o.optString("ota");
+                            + "\nBRIDGE       : " + o.optString("bridge")
+                            + "\nPPP          : " + (o.optInt("ppp") == 1 ? "RUNNING" : "oprit")
+                            + "   USB: " + (o.optInt("usb") == 1 ? "CDC" : "wait")
+                            + "\nBLE          : " + (o.optInt("ble") == 1 ? "conectat" : "neconectat")
+                            + "  (pachete: " + o.optInt("ble_count") + ")"
+                            + "\nDISPLAY      : " + o.optInt("timeout") + " s"
+                            + "\nOTA          : " + o.optString("ota");
                     espSay(st);
                 } catch (Exception e) {
-                    espSay("Eroare citire status: " + e);
+                    espSay("Eroare citire status:\n" + e + "\n\nDaca ESP-ul e pe firmware vechi (v0.3), "
+                            + "nu are /api/status - trebuie flash v0.5 o data.");
                 }
             }).start());
-        }), lp(0, 6));
+        }), lp(0, 8));
 
-        box.addView(button("Setari ESP (WiFi telefon / bridge / display)", false, this::espSettingsDialog), lp(0, 6));
-        box.addView(button("Actualizeaza firmware ESP (OTA prin AP)", false, this::espOtaAction), lp(0, 6));
+        box.addView(button("2. Setari ESP (WiFi telefon / bridge / display)", false, this::espSettingsDialog), lp(0, 8));
+        box.addView(button("3. Actualizeaza firmware ESP (OTA prin AP)", false, this::espOtaAction), lp(0, 8));
         box.addView(button("Deschide setarile WiFi ale telefonului", false, () -> {
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
             catch (Exception ignored) { }
-        }), lp(0, 6));
-        box.addView(label("Nota: Android va cere confirmare pentru conectarea la " + EspAp.SSID
-                + ". Dupa setari, ESP-ul reporneste si revine in WiFi-ul telefonului (daca e salvat).",
-                11, MUTED, false));
+        }), lp(0, 8));
 
-        espDlg = new AlertDialog.Builder(this)
-                .setTitle("Modem ESP (WiFi AP)")
-                .setView(box)
-                .setNegativeButton("Inchide", (d, w) -> espRelease())
-                .create();
+        TextView note = label("Android va cere confirmare pentru conectarea la " + EspAp.SSID
+                + ". Dupa setari, ESP-ul reporneste si revine in WiFi-ul telefonului (daca e salvat).",
+                11, MUTED, false);
+        note.setLineSpacing(0, 1.25f);
+        box.addView(note, lp(0, 10));
+
+        box.addView(button("Inchide", false, () -> { if (espDlg != null) espDlg.dismiss(); }), lp(0, 4));
+
+        espDlg = darkDialog("Modem ESP (WiFi AP)", box);
+        espDlg.setOnDismissListener(d -> espRelease());
         espDlg.show();
     }
 
     private void espSettingsDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(6), dp(18), dp(0));
 
         box.addView(label("WiFi telefon / router (SSID)", 11, MUTED, false));
         EditText eSsid = input("SSID hotspot / router");
-        box.addView(eSsid, lp(0, 6));
+        box.addView(eSsid, lp(0, 8));
         box.addView(label("Parola WiFi (gol = retea deschisa)", 11, MUTED, false));
         EditText ePass = input("parola");
         ePass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(ePass, lp(0, 6));
+        box.addView(ePass, lp(0, 8));
         box.addView(label("Bridge host (gol = gateway WiFi)", 11, MUTED, false));
         EditText eBridge = input("ex: 192.168.43.1");
-        box.addView(eBridge, lp(0, 6));
+        box.addView(eBridge, lp(0, 8));
         box.addView(label("Stinge display dupa (secunde, 5..3600)", 11, MUTED, false));
         EditText eTimeout = input("180");
         eTimeout.setInputType(InputType.TYPE_CLASS_NUMBER);
         eTimeout.setText(String.valueOf(Bt.prefs(this).getInt("esp_timeout", 180)));
-        box.addView(eTimeout, lp(0, 8));
+        box.addView(eTimeout, lp(0, 12));
 
-        new AlertDialog.Builder(this)
-                .setTitle("Setari ESP")
-                .setView(box)
-                .setPositiveButton("Salveaza", (d, w) -> {
-                    String ssid = eSsid.getText().toString().trim();
-                    String pass = ePass.getText().toString();
-                    String bridge = eBridge.getText().toString().trim();
-                    int timeout = parse(eTimeout, 180);
-                    Bt.prefs(this).edit().putInt("esp_timeout", timeout).apply();
-                    if (ssid.isEmpty() && bridge.isEmpty()) { toast("Completeaza SSID sau bridge host."); return; }
+        Dialog[] holder = new Dialog[1];
+
+        box.addView(button("Salveaza", true, () -> {
+            String ssid = eSsid.getText().toString().trim();
+            String pass = ePass.getText().toString();
+            String bridge = eBridge.getText().toString().trim();
+            int timeout = parse(eTimeout, 180);
+            Bt.prefs(this).edit().putInt("esp_timeout", timeout).apply();
+            if (ssid.isEmpty() && bridge.isEmpty()) { toast("Completeaza SSID sau bridge host."); return; }
+            try {
+                StringBuilder url = new StringBuilder(EspAp.BASE).append("/api/settings?");
+                if (!ssid.isEmpty()) {
+                    url.append("ssid=").append(java.net.URLEncoder.encode(ssid, "UTF-8"))
+                       .append("&pass=").append(java.net.URLEncoder.encode(pass, "UTF-8")).append("&");
+                }
+                url.append("bridge=").append(java.net.URLEncoder.encode(bridge, "UTF-8"))
+                   .append("&timeout=").append(timeout);
+                final String u = url.toString();
+                if (holder[0] != null) holder[0].dismiss();
+                espWithNet(net -> new Thread(() -> {
                     try {
-                        StringBuilder url = new StringBuilder(EspAp.BASE).append("/api/settings?");
-                        if (!ssid.isEmpty()) {
-                            url.append("ssid=").append(java.net.URLEncoder.encode(ssid, "UTF-8"))
-                               .append("&pass=").append(java.net.URLEncoder.encode(pass, "UTF-8")).append("&");
-                        }
-                        url.append("bridge=").append(java.net.URLEncoder.encode(bridge, "UTF-8"))
-                           .append("&timeout=").append(timeout);
-                        final String u = url.toString();
-                        espWithNet(net -> new Thread(() -> {
-                            try {
-                                String js = EspAp.get(net, u, 6000);
-                                espSay("Salvat: " + js + (js.contains("\"reboot\":true") ? "\nESP-ul reporneste..." : ""));
-                                if (js.contains("\"reboot\":true")) { espRelease(); }
-                            } catch (Exception e) {
-                                espSay("Eroare salvare: " + e);
-                            }
-                        }).start());
-                    } catch (Exception e) { toast("Eroare: " + e); }
-                })
-                .setNegativeButton("Anuleaza", null)
-                .show();
+                        String js = EspAp.get(net, u, 6000);
+                        espSay("Salvat: " + js + (js.contains("\"reboot\":true") ? "\nESP-ul reporneste..." : ""));
+                        if (js.contains("\"reboot\":true")) { espRelease(); }
+                    } catch (Exception e) {
+                        espSay("Eroare salvare: " + e);
+                    }
+                }).start());
+            } catch (Exception e) { toast("Eroare: " + e); }
+        }), lp(0, 8));
+        box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
+
+        Dialog d = darkDialog("Setari ESP", box);
+        holder[0] = d;
+        d.show();
     }
 
     private void espOtaAction() {
         espWithNet(net -> new Thread(() -> {
             try {
-                espSay("Verific versiunea ESP...");
+                espSay("Conectat. Verific versiunea ESP...");
                 String js = EspAp.get(net, EspAp.BASE + "/api/status", 5000);
                 int devFw = new org.json.JSONObject(js).optInt("fw", 0);
                 int assetFw = EspAp.assetFwVersion(this);
                 if (assetFw <= 0) { espSay("Lipseste manifest firmware in APK."); return; }
                 if (devFw >= assetFw) {
-                    espSay("Firmware ESP la zi: v" + devFw + " (APK are v" + assetFw + ")");
+                    espSay("Firmware ESP este deja la zi: v" + devFw + " (APK are v" + assetFw + ")");
                     return;
                 }
                 byte[] fw = EspAp.assetBytes(this, "fw/smeg_modem.bin");
                 if (fw == null || fw.length < 1024) { espSay("Lipseste smeg_modem.bin din APK."); return; }
-                espSay("Trimit firmware v" + assetFw + " catre ESP (" + (fw.length / 1024) + " KB)...");
+                espSay("Trimit firmware v" + assetFw + " catre ESP (" + (fw.length / 1024) + " KB)...\n"
+                        + "Nu inchide aplicatia; dureaza cateva secunde.");
+                long t0 = System.currentTimeMillis();
                 String resp = EspAp.post(net, EspAp.BASE + "/api/ota", fw, "application/octet-stream");
-                espSay("OTA trimis: " + resp + "\nESP-ul reporneste cu v" + assetFw + ".");
+                long dt = System.currentTimeMillis() - t0;
+                espSay("OTA trimis in " + dt + " ms: " + resp + "\nESP-ul reporneste cu v" + assetFw + ".");
                 espRelease();
             } catch (Exception e) {
-                espSay("Eroare OTA: " + e);
+                espSay("Eroare OTA:\n" + e + "\n\nVerifica sa fie dongle-ul pe v0.4+; pe v0.3 "
+                        + "nu exista /api/ota - trebuie un flash manual o data.");
             }
         }).start());
     }

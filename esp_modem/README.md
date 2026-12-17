@@ -18,6 +18,33 @@ prin WiFi-ul propriu (STA).
 - **Display ST7735 160x80** (T-Dongle-S3): `USB`, `AT:<n> <cmd>`, `PPP: OFF/START../RUNNING`, `WIFI <ip>`;
   backlight se stinge dupa 180 s (configurabil) si se reaprinde la trafic AT/USB.
 
+
+## OTA prin Bridge
+
+Firmware-ul se poate actualiza de pe telefon, prin Bridge (fara cablu):
+
+- Bridge serveste `GET /api/fw/check?v=<versiunea ESP>` (JSON `version`, `size`, `url`)
+  si `GET /fw/smeg_modem.bin` din assets-ul APK-ului (`assets/fw/`).
+- ESP-ul intreaba Bridge la fiecare `SMEG_OTA_POLL_S` secunde (implicit 30 s) si,
+  daca versiunea din Bridge e mai mare decat `SMEG_FW_VERSION` (`main/fw_ver.h`),
+  descarca bin-ul si il scrie in cealalta partitie OTA (`ota_0`/`ota_1`), apoi reboot.
+- Adresa Bridge: implicit **gateway-ul WiFi** (pe hotspot Android = telefonul,
+  `192.168.43.1`); se poate forta din `menuconfig` -> `SMEG_BRIDGE_HOST`.
+- Rollback activ: daca firmware-ul nou nu ajunge la `ota_mark_valid()` (crash),
+  bootloader-ul revine la versiunea anterioara.
+- Pe LCD apare starea: `OTA: verific bridge`, `OTA: v2 la zi`, `OTA: descarc 45%`,
+  `OTA: gata, reboot`, `OTA: eroare`.
+
+### Cum publici un firmware nou
+
+1. Creste `SMEG_FW_VERSION` in `esp_modem/main/fw_ver.h` (ex. 2 -> 3).
+2. `powershell -File esp_modem/build.ps1` (build + `build/smeg_modem_merged.bin`).
+3. `python sync_fw.py` (copiaza `smeg_modem.bin` + `manifest.txt` in assets Bridge).
+4. Rebuild Bridge APK si instaleaza-l pe telefon; ESP-ul se actualizeaza OTA la
+   urmatorul poll dupa ce e conectat la WiFi-ul telefonului.
+
+Partitii: `otadata` + `ota_0` (0x20000, 1.875 MB) + `ota_1` (0x200000, 1.875 MB).
+
 ## Pinout T-Dongle-S3 (folosit)
 
 | semnal | GPIO |
@@ -71,10 +98,12 @@ Fara SSID, PPP-ul functioneaza local (unitatea primeste 10.0.0.2), dar fara inte
 | fisier | rol |
 |---|---|
 | `main/main.c` | USB CDC-ACM, responder AT, display, WiFi STA |
+| `main/ota.c/.h` | OTA prin Bridge (HTTP + esp_ota) |
+| `main/fw_ver.h` | `SMEG_FW_VERSION` (creste la fiecare firmware) |
 | `main/ppp_srv.c/.h` | PPP server (lwIP PPPoS) + NAPT |
 | `main/Kconfig.projbuild` | optiuni SSID/parola/timeout |
 | `sdkconfig.defaults` | target esp32s3, PPP server, IP_FORWARD, NAPT |
-| `partitions.csv` | nvs + phy + factory 3 MB |
+| `partitions.csv` | nvs + otadata + ota_0 + ota_1 (1.875 MB fiecare) |
 
 ## Nu se publica
 

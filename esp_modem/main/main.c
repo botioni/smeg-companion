@@ -22,6 +22,8 @@
 #include "esp_netif.h"
 #include "esp_heap_caps.h"
 #include "ppp_srv.h"
+#include "ota.h"
+#include "fw_ver.h"
 
 static const char *TAG = "smegmodem";
 
@@ -273,7 +275,7 @@ static void screen_wake(void)
 
 static void screen_task(void *arg)
 {
-    char l1[96], l2[96], l3[96], l4[96];
+    char l1[96], l2[96], l3[96], l4[96], l5[96];
     while (1) {
         int64_t idle_ms = (esp_timer_get_time() - screen_on_since) / 1000;
         if (screen_on && idle_ms > (int64_t)CONFIG_SMEG_SCREEN_TIMEOUT_S * 1000) {
@@ -287,11 +289,13 @@ static void screen_task(void *arg)
             snprintf(l2, sizeof l2, "AT:%d %s", at_count, last_at);
             snprintf(l3, sizeof l3, "PPP: %s", (ppp_state && ppp_srv_running()) ? "RUNNING" : (ppp_state ? "START.." : "OFF"));
             snprintf(l4, sizeof l4, "%s %s", wifi_line, ip_line);
-            lcd_text(2, 14, l1, 0xFFFF);
-            lcd_text(2, 26, l2, 0xFFFF);
-            lcd_text(2, 38, l3, 0xFFFF);
-            lcd_text(2, 50, l4, 0x07FF);
-            lcd_text(2, 66, "v0.1 usb modem", 0x8410);
+            ota_get_status(l5, sizeof l5);
+            lcd_text(2, 12, l1, 0xFFFF);
+            lcd_text(2, 22, l2, 0xFFFF);
+            lcd_text(2, 32, l3, 0xFFFF);
+            lcd_text(2, 42, l4, 0x07FF);
+            lcd_text(2, 53, l5, 0xFFE0);
+            lcd_text(2, 68, "v" SMEG_FW_VERSION_STR " usb modem", 0x8410);
             lcd_flush();
         }
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -361,7 +365,7 @@ static void at_handle(char *line)
         cdc_send("\r\nSMEG-USB-3G\r\nOK\r\n"); return;
     }
     if (strcmp(line, "AT+CGMR") == 0 || strcmp(line, "AT+GMR") == 0) {
-        cdc_send("\r\nSMEG_MODEM_1.0\r\nOK\r\n"); return;
+        cdc_send("\r\nSMEG_MODEM_" SMEG_FW_VERSION_STR "\r\nOK\r\n"); return;
     }
     if (strcmp(line, "AT+CGSN") == 0 || strcmp(line, "AT+GSN") == 0) {
         cdc_send("\r\n352099001761481\r\nOK\r\n"); return;
@@ -437,7 +441,10 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         wifi_state = 2;
         strcpy(wifi_line, "WIFI OK");
         snprintf(ip_line, sizeof ip_line, IPSTR, IP2STR(&ev->ip_info.ip));
-        ESP_LOGI(TAG, "wifi ip " IPSTR, IP2STR(&ev->ip_info.ip));
+        char gw[24];
+        snprintf(gw, sizeof gw, IPSTR, IP2STR(&ev->ip_info.gw));
+        ota_set_gateway(gw);
+        ESP_LOGI(TAG, "wifi ip " IPSTR " gw %s", IP2STR(&ev->ip_info.ip), gw);
     }
 }
 
@@ -476,6 +483,7 @@ void app_main(void)
     esp_netif_init();
     esp_event_loop_create_default();
     ppp_srv_init();
+    ota_init();
     wifi_start();
 
     cdc_q = xQueueCreate(8, sizeof(cdc_msg_t));
@@ -492,5 +500,6 @@ void app_main(void)
 
     xTaskCreate(cdc_task, "cdc", 4096, NULL, 10, NULL);
     xTaskCreate(screen_task, "lcd", 3072, NULL, 5, NULL);
-    ESP_LOGI(TAG, "ready");
+    ota_mark_valid();
+    ESP_LOGI(TAG, "ready v" SMEG_FW_VERSION_STR " (ota %d)", SMEG_FW_VERSION);
 }

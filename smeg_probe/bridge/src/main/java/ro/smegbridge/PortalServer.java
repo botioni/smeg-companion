@@ -31,6 +31,8 @@ final class PortalServer {
     private static volatile String PAGE_HASH = "";
     private static final java.util.List<String> RECENT = new java.util.ArrayList<>();
     private static volatile String REPORT = "";
+    private static volatile int ESP_FW_SEEN = -1;
+    private static volatile int FW_VER_CACHE = -1;
     private static final java.util.ArrayList<String> RLOG = new java.util.ArrayList<>(); // mesaje de test (fara "pos"), ultimele 40
 
     private PortalServer() { }
@@ -305,6 +307,21 @@ final class PortalServer {
             }
             else if (path.equals("/api/diag")) body = "{\"build\":" + PAGE_BUILD
                     + ",\"page\":\"" + esc(LAST_VIEW) + "\"}";
+            else if (path.equals("/api/fw/check")) {
+                int seen = ip(qp(query, "v"), -1);
+                if (seen >= 0) ESP_FW_SEEN = seen;
+                body = "{\"version\":" + fwVersion()
+                        + ",\"size\":" + fwManifestSize()
+                        + ",\"url\":\"/fw/smeg_modem.bin\"}";
+            }
+            else if (path.equals("/fw/smeg_modem.bin")) {
+                byte[] fw = assetBytes("fw/smeg_modem.bin");
+                if (fw != null && fw.length > 0) {
+                    raw = fw; body = ""; type = "application/octet-stream"; cache = "no-store";
+                } else {
+                    code = 404; body = "no fw"; type = "text/plain; charset=utf-8";
+                }
+            }
             else if (path.equals("/api/pageinfo")) {
                 boolean serve = false;
                 try { serve = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
@@ -463,6 +480,55 @@ final class PortalServer {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static byte[] assetBytes(String name) {
+        try (java.io.InputStream in = ctx.getAssets().open(name)) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            return bo.toByteArray();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String fwManifest() {
+        byte[] b = assetBytes("fw/manifest.txt");
+        return b == null ? "" : new String(b, StandardCharsets.UTF_8);
+    }
+
+    private static int fwVersion() {
+        int v = FW_VER_CACHE;
+        if (v >= 0) return v;
+        v = manifestInt("version=");
+        if (v > 0) FW_VER_CACHE = v;
+        return v;
+    }
+
+    private static int fwManifestSize() {
+        return manifestInt("size=");
+    }
+
+    private static int manifestInt(String key) {
+        for (String ln : fwManifest().split("\n")) {
+            ln = ln.trim();
+            if (ln.startsWith(key)) {
+                try { return Integer.parseInt(ln.substring(key.length()).trim()); }
+                catch (Exception ignored) { return 0; }
+            }
+        }
+        return 0;
+    }
+
+    static String fwStatusText() {
+        int ver = fwVersion();
+        if (ver <= 0) return "Firmware ESP: lipsa din APK";
+        int seen = ESP_FW_SEEN;
+        if (seen <= 0) return "Firmware ESP: v" + ver + " (ESP nu a cerut inca)";
+        return "Firmware ESP: v" + ver + " (ESP are v" + seen
+                + (seen < ver ? " - actualizare OTA" : " - la zi") + ")";
     }
 
     private static String asset(String name) {

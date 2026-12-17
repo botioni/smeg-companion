@@ -12,4 +12,14 @@ menu "SMEG Modem"
         int "Stinge display dupa (secunde)"
         default 180
 
+
+    config SMEG_OTA_POLL_S
+        int "Interval verificare OTA prin Bridge (secunde)"
+        range 5 3600
+        default 30
+
+    config SMEG_BRIDGE_HOST
+        string "IP Bridge (gol = gateway WiFi)"
+        default ""
+
 endmenu

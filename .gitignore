@@ -59,3 +59,5 @@ esp_modem/sdkconfig
 esp_modem/sdkconfig.old
 esp_modem/dependencies.lock
 esp_modem/sdkconfig.ci
+# firmware-ul OTA din Bridge (se urca in repo)
+!smeg_probe/bridge/src/main/assets/fw/smeg_modem.bin

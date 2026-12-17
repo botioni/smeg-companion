@@ -604,7 +604,8 @@ public class MainActivity extends Activity {
 
         String tn = Bt.targetName(this), tm = Bt.targetMac(this);
         statusText.setText("Server: " + PortalServer.url()
-                + "\nNotificari: " + (NotifService.isConnected() ? "active" : "fara acces"));
+                + "\nNotificari: " + (NotifService.isConnected() ? "active" : "fara acces")
+                + "\n" + PortalServer.fwStatusText());
         btText.setText("Bluetooth: " + (btGranted() ? "" : "[permisiune lipsa] ")
                 + (tm.isEmpty() ? "nesetat (auto dupa nume)" : tn + " - " + tm)
                 + " - auto: " + (Bt.autoStart(this) ? "da" : "nu"));

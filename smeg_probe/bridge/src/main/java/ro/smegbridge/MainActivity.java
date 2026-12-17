@@ -598,6 +598,12 @@ public class MainActivity extends Activity {
     private interface EspAction { void run(Network net); }
 
     private void espWithNet(EspAction act) {
+        if (EspAp.vpnActive(this)) {
+            // VPN activ: nu incercam bind pe WiFi (EPERM); mergem direct ca browserul,
+            // telefonul trebuie sa fie conectat la SMEG-MODEM din setarile WiFi.
+            act.run(null);
+            return;
+        }
         if (espNet != null) { act.run(espNet); return; }
         espSay("Ma conectez la " + EspAp.SSID + "... accepta dialogul Android.");
         espCb = EspAp.request(this, new EspAp.Cb() {
@@ -607,11 +613,7 @@ public class MainActivity extends Activity {
             }
             @Override public void fail(String msg) {
                 espCb = null;
-                String tip = EspAp.vpnActive(MainActivity.this)
-                        ? "\n\nATENTIE: ai VPN activ (Tailscale?) - Android nu lasa aplicatia sa intre pe "
-                          + "WiFi-ul SMEG-MODEM cat timp VPN-ul e pornit. Opreste VPN-ul si reincearca."
-                        : "";
-                espSay(msg + tip + "\n\nApasa \"Deschide setarile WiFi\" si alege " + EspAp.SSID
+                espSay(msg + "\n\nApasa \"Deschide setarile WiFi\" si alege " + EspAp.SSID
                         + " (parola " + EspAp.PASS + ").");
             }
         });
@@ -647,7 +649,8 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
 
         String vpnWarn = EspAp.vpnActive(this)
-                ? "\nATENTIE: VPN activ (Tailscale?) - opreste VPN-ul cat folosesti OTA/setarile ESP!\n" : "";
+                ? "\nVPN activ (Tailscale) OK: conecteaza-te la " + EspAp.SSID
+                  + " din setarile WiFi ale telefonului (o data), apoi apasa butonul 1.\n" : "";
         espStatus = label("Apasa \"Conecteaza si citeste starea\" pentru a vorbi cu ESP-ul.\n"
                 + "Retea dongle: " + EspAp.SSID + "  |  parola: " + EspAp.PASS + vpnWarn, 12, TEXT, false);
         espStatus.setTypeface(Typeface.MONOSPACE);
@@ -681,7 +684,7 @@ public class MainActivity extends Activity {
                     espSay(st);
                 } catch (Exception e) {
                     espSay("Eroare citire status:\n" + e
-                            + (EspAp.vpnActive(MainActivity.this) ? "\n\nVPN activ (Tailscale?) - opreste-l si reincearca!" : "")
+                            + (EspAp.vpnActive(MainActivity.this) ? "\n\nEsti conectat la WiFi-ul SMEG-MODEM? Daca nu: Deschide setarile WiFi si alege " + EspAp.SSID + "." : "")
                             + "\n\nDaca ESP-ul e pe firmware vechi (v0.3), nu are /api/status - trebuie flash v0.5 o data.");
                 }
             }).start());
@@ -794,7 +797,7 @@ public class MainActivity extends Activity {
                 espRelease();
             } catch (Exception e) {
                 espSay("Eroare OTA:\n" + e
-                        + (EspAp.vpnActive(MainActivity.this) ? "\n\nVPN activ (Tailscale?) - opreste-l si reincearca!" : "")
+                        + (EspAp.vpnActive(MainActivity.this) ? "\n\nEsti conectat la WiFi-ul SMEG-MODEM? Daca nu: Deschide setarile WiFi si alege " + EspAp.SSID + "." : "")
                         + "\n\nVerifica sa fie dongle-ul pe v0.4+; pe v0.3 nu exista /api/ota.");
             }
         }).start());

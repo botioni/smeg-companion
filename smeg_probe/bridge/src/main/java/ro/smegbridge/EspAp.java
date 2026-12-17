@@ -160,7 +160,33 @@ final class EspAp {
         }
     }
 
+    private static String getPlain(String url, int readTimeout) throws Exception {
+        HttpURLConnection c = openPlain(url, readTimeout);
+        c.setRequestMethod("GET");
+        try { return new String(readAll(c), "UTF-8"); }
+        finally { c.disconnect(); }
+    }
+
+    private static String postPlain(String url, byte[] body, String contentType) throws Exception {
+        HttpURLConnection c = openPlain(url, 90000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", contentType);
+        c.setFixedLengthStreamingMode(body.length);
+        OutputStream out = c.getOutputStream();
+        out.write(body);
+        out.flush();
+        out.close();
+        try { return new String(readAll(c), "UTF-8"); }
+        finally { c.disconnect(); }
+    }
+
     static String get(Network net, String url, int readTimeout) throws Exception {
+        if (net == null || vpnActive(appCtx)) {
+            // Cu VPN activ (Tailscale) Android blocheaza bind-ul pe WiFi, dar traficul normal
+            // catre 192.168.4.1 merge daca telefonul e conectat la SMEG-MODEM (ca in browser).
+            return getPlain(url, readTimeout);
+        }
         try {
             HttpURLConnection c = open(net, url, readTimeout);
             c.setRequestMethod("GET");
@@ -168,11 +194,15 @@ final class EspAp {
             finally { c.disconnect(); }
         } catch (Exception e) {
             if (!isBindError(e)) throw e;
-            return getBound(net, url, readTimeout);
+            try { return getBound(net, url, readTimeout); }
+            catch (Exception e2) { return getPlain(url, readTimeout); }
         }
     }
 
     static String post(Network net, String url, byte[] body, String contentType) throws Exception {
+        if (net == null || vpnActive(appCtx)) {
+            return postPlain(url, body, contentType);
+        }
         try {
             HttpURLConnection c = open(net, url, 90000);
             c.setRequestMethod("POST");
@@ -187,7 +217,8 @@ final class EspAp {
             finally { c.disconnect(); }
         } catch (Exception e) {
             if (!isBindError(e)) throw e;
-            return postBound(net, url, body, contentType);
+            try { return postBound(net, url, body, contentType); }
+            catch (Exception e2) { return postPlain(url, body, contentType); }
         }
     }
 

@@ -45,6 +45,21 @@ Firmware-ul se poate actualiza de pe telefon, prin Bridge (fara cablu):
 
 Partitii: `otadata` + `ota_0` (0x20000, 1.875 MB) + `ota_1` (0x200000, 1.875 MB).
 
+
+## AP direct (setari / OTA de pe telefon)
+
+AP-ul `SMEG-MODEM` (parola `smeg1234`, IP `192.168.4.1`) ramane pornit mereu:
+- `GET /` - pagina HTML de configurare (WiFi STA, bridge host, timeout display).
+- `GET /api/status` - JSON: `fw`, `fw_str`, `sta`, `ssid`, `ip`, `gw`, `bridge`, `ppp`, `usb`, `ota`.
+- `GET /api/settings` - JSON setari curente; cu parametrii `ssid`, `pass`, `timeout`, `bridge` le salveaza in NVS.
+- `POST /api/ota` (body = `smeg_modem.bin`) - OTA direct prin AP (scrie in cealalta partitie si reporneste).
+
+Bridge 10.40 are butonul **"Modem ESP (WiFi AP): setari / OTA"**: cere telefonului sa se
+conecteze la `SMEG-MODEM` (Android `WifiNetworkSpecifier` + dialog de confirmare), citeste
+`/api/status`, salveaza WiFi-ul telefonului in ESP si urca firmware-ul din APK pe `/api/ota`
+daca versiunea din APK e mai mare. Daca telefonul nu reuseste sa se conecteze, ofera buton
+"Deschide setarile WiFi ale telefonului".
+
 ## Pinout T-Dongle-S3 (folosit)
 
 | semnal | GPIO |

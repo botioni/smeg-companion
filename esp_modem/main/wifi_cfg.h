@@ -10,3 +10,7 @@ bool wifi_cfg_save(const char *ssid, const char *pass);
 void wifi_cfg_clear(void);
 void wifi_cfg_start_http(void);
 void wifi_cfg_reboot_later(void);
+int  wifi_cfg_screen_timeout(void);
+bool wifi_cfg_set_screen_timeout(int sec);
+bool wifi_cfg_get_bridge_host(char *out, size_t sz);
+bool wifi_cfg_set_bridge_host(const char *host);

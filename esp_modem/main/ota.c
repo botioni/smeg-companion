@@ -13,6 +13,7 @@
 #include "sdkconfig.h"
 #include "ota.h"
 #include "fw_ver.h"
+#include "wifi_cfg.h"
 
 static const char *TAG = "ota";
 
@@ -23,8 +24,14 @@ static volatile int s_remote;
 
 enum {
     ST_IDLE = 0, ST_CHECK, ST_LATEST, ST_NEW, ST_DOWN, ST_DONE,
-    ST_FAIL, ST_NOHOST, ST_NOPART
+    ST_FAIL, ST_NOHOST, ST_NOPART, ST_AP
 };
+
+static volatile bool s_ap_busy = false;
+static esp_ota_handle_t s_ap_h = 0;
+static const esp_partition_t *s_ap_part = NULL;
+static int s_ap_total = 0;
+static int s_ap_written = 0;
 
 void ota_set_gateway(const char *gw_ip)
 {
@@ -34,10 +41,21 @@ void ota_set_gateway(const char *gw_ip)
     if (s_state == ST_NOHOST || s_state == ST_IDLE) s_state = ST_IDLE;
 }
 
-static const char *bridge_host(void)
+static bool get_bridge_host(char *out, size_t sz)
 {
-    if (CONFIG_SMEG_BRIDGE_HOST[0] != 0) return CONFIG_SMEG_BRIDGE_HOST;
-    return s_gw[0] ? s_gw : NULL;
+    if (wifi_cfg_get_bridge_host(out, sz) && out[0]) return true;
+    if (CONFIG_SMEG_BRIDGE_HOST[0] != 0) {
+        strncpy(out, CONFIG_SMEG_BRIDGE_HOST, sz - 1);
+        out[sz - 1] = 0;
+        return true;
+    }
+    if (s_gw[0]) {
+        strncpy(out, s_gw, sz - 1);
+        out[sz - 1] = 0;
+        return true;
+    }
+    out[0] = 0;
+    return false;
 }
 
 int ota_version(void)
@@ -198,11 +216,81 @@ static esp_err_t do_update(const char *host)
     return ESP_OK;
 }
 
+bool ota_ap_begin(size_t len)
+{
+    if (s_ap_busy) return false;
+    if (s_state == ST_DOWN || s_state == ST_NEW) return false;
+    const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
+    if (!part || len > part->size) return false;
+    s_ap_part = part;
+    s_ap_h = 0;
+    s_ap_total = (int)len;
+    s_ap_written = 0;
+    esp_err_t e = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &s_ap_h);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "ap ota_begin %d", e);
+        s_state = ST_FAIL;
+        return false;
+    }
+    s_ap_busy = true;
+    s_state = ST_AP;
+    s_progress = 0;
+    ESP_LOGI(TAG, "OTA AP start (%u bytes)", (unsigned)len);
+    return true;
+}
+
+bool ota_ap_write(const void *data, size_t len)
+{
+    if (!s_ap_busy) return false;
+    esp_err_t e = esp_ota_write(s_ap_h, data, len);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "ap ota_write %d", e);
+        return false;
+    }
+    s_ap_written += (int)len;
+    if (s_ap_total > 0) {
+        s_progress = (s_ap_written * 100) / s_ap_total;
+        if (s_progress > 99) s_progress = 99;
+    }
+    return true;
+}
+
+bool ota_ap_finish(void)
+{
+    if (!s_ap_busy) return false;
+    esp_err_t e = esp_ota_end(s_ap_h);
+    if (e == ESP_OK && s_ap_written != s_ap_total) e = ESP_FAIL;
+    if (e == ESP_OK) e = esp_ota_set_boot_partition(s_ap_part);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "ap ota finish %d (written %d/%d)", e, s_ap_written, s_ap_total);
+        s_ap_busy = false;
+        s_state = ST_FAIL;
+        return false;
+    }
+    s_progress = 100;
+    s_state = ST_DONE;
+    ESP_LOGI(TAG, "OTA AP OK (%d bytes)", s_ap_written);
+    return true;
+}
+
+void ota_ap_abort(void)
+{
+    if (!s_ap_busy) return;
+    esp_ota_abort(s_ap_h);
+    s_ap_busy = false;
+    s_state = ST_FAIL;
+}
+
 static void ota_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(6000));
     while (1) {
-        const char *host = bridge_host();
+        if (s_ap_busy) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+        char host_buf[48];
+        const char *host = get_bridge_host(host_buf, sizeof host_buf) ? host_buf : NULL;
         if (!host || !host[0]) {
             s_state = ST_NOHOST;
         } else {
@@ -245,6 +333,7 @@ void ota_get_status(char *buf, size_t n)
     case ST_LATEST: snprintf(buf, n, "OTA: v%d la zi", SMEG_FW_VERSION); break;
     case ST_NEW:    snprintf(buf, n, "OTA: nou v%d", s_remote); break;
     case ST_DOWN:   snprintf(buf, n, "OTA: descarc %d%%", s_progress); break;
+    case ST_AP:     snprintf(buf, n, "OTA: AP upload %d%%", s_progress); break;
     case ST_DONE:   snprintf(buf, n, "OTA: gata, reboot"); break;
     case ST_FAIL:   snprintf(buf, n, "OTA: eroare (v%d)", SMEG_FW_VERSION); break;
     case ST_NOHOST: snprintf(buf, n, "OTA: astept wifi"); break;

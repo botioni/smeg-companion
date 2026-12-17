@@ -270,6 +270,7 @@ static void lcd_text(int x, int y, const char *s, uint16_t color)
 
 // ---------------- status for display ----------------
 static volatile int usb_connected = 0;
+int smeg_usb_connected(void) { return usb_connected; }
 static volatile int at_count = 0;
 static char last_at[24] = "-";
 static volatile int ppp_state = 0;      // 0 off, 1 ready/connect
@@ -291,7 +292,7 @@ static void screen_task(void *arg)
     char l1[96], l2[96], l3[96], l4[96], l5[96];
     while (1) {
         int64_t idle_ms = (esp_timer_get_time() - screen_on_since) / 1000;
-        if (screen_on && idle_ms > (int64_t)CONFIG_SMEG_SCREEN_TIMEOUT_S * 1000) {
+        if (screen_on && idle_ms > (int64_t)wifi_cfg_screen_timeout() * 1000) {
             gpio_set_level(LCD_BL, 1);      // backlight OFF (activ-low)
             screen_on = false;
         }

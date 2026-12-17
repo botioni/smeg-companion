@@ -1,4 +1,5 @@
-﻿// Configurare WiFi (SSID/parola) in NVS + portal web pe SoftAP 192.168.4.1
+// Configurare WiFi (SSID/parola) + setari in NVS + portal web pe SoftAP 192.168.4.1
+// API pentru Bridge (legat la AP-ul SMEG-MODEM): /api/status, /api/settings, POST /api/ota
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,13 +9,23 @@
 #include "esp_log.h"
 #include "esp_err.h"
 #include "esp_system.h"
-#include "nvs.h"
+#include "esp_wifi.h"
+#include "esp_netif.h"
 #include "esp_http_server.h"
+#include "nvs.h"
+#include "sdkconfig.h"
 #include "wifi_cfg.h"
+#include "fw_ver.h"
+#include "ota.h"
+#include "ppp_srv.h"
+
+int smeg_usb_connected(void);
 
 static const char *TAG = "wificfg";
-static const char *NS = "smegwifi";
+static const char *NS_WIFI = "smegwifi";
+static const char *NS_CFG = "smegcfg";
 static httpd_handle_t s_srv;
+static int s_timeout_cache = -1;
 
 static bool cfg_nvs_get(nvs_handle_t h, const char *key, char *out, size_t sz)
 {
@@ -31,7 +42,7 @@ bool wifi_cfg_load(char *ssid, size_t ssid_sz, char *pass, size_t pass_sz)
     if (ssid && ssid_sz) ssid[0] = 0;
     if (pass && pass_sz) pass[0] = 0;
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) return false;
+    if (nvs_open(NS_WIFI, NVS_READONLY, &h) != ESP_OK) return false;
     bool ok = cfg_nvs_get(h, "ssid", ssid, ssid_sz);
     cfg_nvs_get(h, "pass", pass, pass_sz);
     nvs_close(h);
@@ -42,7 +53,7 @@ bool wifi_cfg_save(const char *ssid, const char *pass)
 {
     if (!ssid || !ssid[0] || strlen(ssid) >= 32 || (pass && strlen(pass) >= 64)) return false;
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return false;
+    if (nvs_open(NS_WIFI, NVS_READWRITE, &h) != ESP_OK) return false;
     esp_err_t e = nvs_set_str(h, "ssid", ssid);
     if (e == ESP_OK) e = nvs_set_str(h, "pass", pass ? pass : "");
     if (e == ESP_OK) e = nvs_commit(h);
@@ -53,11 +64,63 @@ bool wifi_cfg_save(const char *ssid, const char *pass)
 void wifi_cfg_clear(void)
 {
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(NS_WIFI, NVS_READWRITE, &h) == ESP_OK) {
         nvs_erase_all(h);
         nvs_commit(h);
         nvs_close(h);
     }
+}
+
+int wifi_cfg_screen_timeout(void)
+{
+    if (s_timeout_cache > 0) return s_timeout_cache;
+    int def = CONFIG_SMEG_SCREEN_TIMEOUT_S;
+    nvs_handle_t h;
+    if (nvs_open(NS_CFG, NVS_READONLY, &h) == ESP_OK) {
+        int32_t v = def;
+        if (nvs_get_i32(h, "timeout", &v) == ESP_OK && v >= 5 && v <= 3600) def = (int)v;
+        nvs_close(h);
+    }
+    s_timeout_cache = def;
+    return def;
+}
+
+bool wifi_cfg_set_screen_timeout(int sec)
+{
+    if (sec < 5 || sec > 3600) return false;
+    nvs_handle_t h;
+    if (nvs_open(NS_CFG, NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t e = nvs_set_i32(h, "timeout", sec);
+    if (e == ESP_OK) e = nvs_commit(h);
+    nvs_close(h);
+    if (e == ESP_OK) s_timeout_cache = sec;
+    return e == ESP_OK;
+}
+
+bool wifi_cfg_get_bridge_host(char *out, size_t sz)
+{
+    if (out && sz) out[0] = 0;
+    nvs_handle_t h;
+    if (nvs_open(NS_CFG, NVS_READONLY, &h) != ESP_OK) return false;
+    bool ok = cfg_nvs_get(h, "bridge", out, sz);
+    nvs_close(h);
+    return ok && out[0] != 0;
+}
+
+bool wifi_cfg_set_bridge_host(const char *host)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS_CFG, NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t e;
+    if (!host || !host[0]) {
+        e = nvs_erase_key(h, "bridge");
+        if (e == ESP_ERR_NVS_NOT_FOUND) e = ESP_OK;
+    } else {
+        e = nvs_set_str(h, "bridge", host);
+    }
+    if (e == ESP_OK) e = nvs_commit(h);
+    nvs_close(h);
+    return e == ESP_OK;
 }
 
 static void reboot_task(void *arg)
@@ -87,22 +150,56 @@ static void url_decode(char *dst, size_t dst_sz, const char *src)
     dst[o] = 0;
 }
 
+static void jesc(char *dst, size_t dst_sz, const char *src)
+{
+    size_t o = 0;
+    if (!dst || !dst_sz) return;
+    for (; src && *src && o + 2 < dst_sz; src++) {
+        unsigned char c = (unsigned char)*src;
+        if (c == '"' || c == '\\') {
+            if (o + 3 >= dst_sz) break;
+            dst[o++] = '\\';
+            dst[o++] = (char)c;
+        } else if (c >= 32) {
+            dst[o++] = (char)c;
+        }
+    }
+    dst[o] = 0;
+}
+
+static bool get_param(httpd_req_t *req, const char *key, char *out, size_t outsz)
+{
+    size_t ql = httpd_req_get_url_query_len(req) + 1;
+    if (ql <= 1 || ql > 512) return false;
+    char q[512];
+    if (httpd_req_get_url_query_str(req, q, ql) != ESP_OK) return false;
+    char val[256];
+    if (httpd_query_key_value(q, key, val, sizeof val) != ESP_OK) return false;
+    url_decode(out, outsz, val);
+    return true;
+}
+
 static const char *FORM_HTML =
     "<!doctype html><html><head><meta charset='utf-8'>"
     "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-    "<title>SMEG-MODEM WiFi</title>"
+    "<title>SMEG-MODEM</title>"
     "<style>body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:18px}"
-    "h1{font-size:20px;color:#38bdf8}label{display:block;margin:12px 0 4px;font-size:13px;color:#aaa}"
+    "h1{font-size:20px;color:#38bdf8}h2{font-size:15px;color:#38bdf8;margin-top:22px}"
+    "label{display:block;margin:10px 0 4px;font-size:13px;color:#aaa}"
     "input{width:100%;box-sizing:border-box;padding:10px;font-size:15px;border-radius:8px;"
     "border:1px solid #333;background:#1b1b1b;color:#fff}"
-    "button{margin-top:18px;width:100%;padding:12px;font-size:15px;border-radius:8px;border:0;"
+    "button{margin-top:16px;width:100%;padding:12px;font-size:15px;border-radius:8px;border:0;"
     "background:#1d5fbf;color:#fff}small{color:#888}</style></head><body>"
-    "<h1>SMEG-MODEM - configurare WiFi</h1>"
+    "<h1>SMEG-MODEM</h1>"
     "<form method='GET' action='/save'>"
-    "<label>Nume retea (SSID)</label><input name='ssid' maxlength='31' required>"
+    "<h2>WiFi telefon / router (STA)</h2>"
+    "<label>Nume retea (SSID)</label><input name='ssid' maxlength='31'>"
     "<label>Parola</label><input name='pass' type='password' maxlength='63'>"
-    "<button type='submit'>Salveaza si conecteaza</button></form>"
-    "<p><small>Dongle-ul se conecteaza la aceasta retea si ramane si cu AP-ul SMEG-MODEM pornit.</small></p>"
+    "<h2>Setari modem</h2>"
+    "<label>Bridge host (optional, gol = gateway WiFi)</label><input name='bridge' maxlength='47'>"
+    "<label>Stinge display dupa (secunde)</label><input name='timeout' inputmode='numeric' placeholder='180'>"
+    "<button type='submit'>Salveaza</button></form>"
+    "<p><small>API: /api/status, /api/settings, POST /api/ota</small></p>"
     "</body></html>";
 
 static esp_err_t http_root(httpd_req_t *req)
@@ -112,28 +209,154 @@ static esp_err_t http_root(httpd_req_t *req)
     return httpd_resp_send(req, FORM_HTML, HTTPD_RESP_USE_STRLEN);
 }
 
+static void apply_settings(httpd_req_t *req, bool *wifi_changed, bool *any)
+{
+    char ssid[64], pass[96], buf[64];
+    if (wifi_changed) *wifi_changed = false;
+    if (any) *any = false;
+    if (get_param(req, "ssid", ssid, sizeof ssid) && ssid[0]) {
+        if (!get_param(req, "pass", pass, sizeof pass)) pass[0] = 0;
+        if (wifi_cfg_save(ssid, pass)) {
+            if (wifi_changed) *wifi_changed = true;
+            if (any) *any = true;
+        }
+    }
+    if (get_param(req, "timeout", buf, sizeof buf) && buf[0]) {
+        int t = atoi(buf);
+        if (wifi_cfg_set_screen_timeout(t)) { if (any) *any = true; }
+    }
+    if (get_param(req, "bridge", buf, sizeof buf)) {
+        if (wifi_cfg_set_bridge_host(buf)) { if (any) *any = true; }
+    }
+}
+
 static esp_err_t http_save(httpd_req_t *req)
 {
-    char query[256];
-    char ssid[64] = {0}, pass[96] = {0}, enc[96];
-    bool ok = false;
-    size_t ql = httpd_req_get_url_query_len(req) + 1;
-    if (ql > 1 && ql <= sizeof(query) && httpd_req_get_url_query_str(req, query, ql) == ESP_OK) {
-        if (httpd_query_key_value(query, "ssid", enc, sizeof(enc)) == ESP_OK) url_decode(ssid, sizeof(ssid), enc);
-        enc[0] = 0;
-        if (httpd_query_key_value(query, "pass", enc, sizeof(enc)) == ESP_OK) url_decode(pass, sizeof(pass), enc);
-        ok = wifi_cfg_save(ssid, pass);
-    }
+    bool wifi_changed = false, any = false;
+    apply_settings(req, &wifi_changed, &any);
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-    if (ok) {
-        ESP_LOGI(TAG, "wifi salvat: ssid=%s", ssid);
+    if (any) {
         httpd_resp_sendstr(req, "<html><body style='background:#111;color:#eee;font-family:sans-serif;padding:20px'>"
-                                "<h3>Salvat! Se restarteaza si se conecteaza...</h3></body></html>");
-        wifi_cfg_reboot_later();
+                                "<h3>Salvat!</h3></body></html>");
+        if (wifi_changed) wifi_cfg_reboot_later();
     } else {
         httpd_resp_sendstr(req, "<html><body style='background:#111;color:#eee;font-family:sans-serif;padding:20px'>"
-                                "<h3>Eroare: SSID gol sau prea lung.</h3><a style='color:#38bdf8' href='/'>Inapoi</a></body></html>");
+                                "<h3>Nimic de salvat (SSID gol sau valori invalide).</h3>"
+                                "<a style='color:#38bdf8' href='/'>Inapoi</a></body></html>");
     }
+    return ESP_OK;
+}
+
+static void build_status_json(char *js, size_t jsz)
+{
+    char ssid[40] = {0}, pass[72] = {0}, ssid_j[80], ota_s[64], bridge[64] = {0};
+    wifi_cfg_load(ssid, sizeof ssid, pass, sizeof pass);
+    char ip[16] = {0}, gw[16] = {0};
+    bool sta_ok = false;
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ipi;
+    if (sta && esp_netif_get_ip_info(sta, &ipi) == ESP_OK && ipi.ip.addr != 0) {
+        sta_ok = true;
+        snprintf(ip, sizeof ip, IPSTR, IP2STR(&ipi.ip));
+        snprintf(gw, sizeof gw, IPSTR, IP2STR(&ipi.gw));
+    }
+    if (!wifi_cfg_get_bridge_host(bridge, sizeof bridge)) {
+        if (sta_ok) strncpy(bridge, gw, sizeof bridge - 1);
+        else if (CONFIG_SMEG_BRIDGE_HOST[0]) strncpy(bridge, CONFIG_SMEG_BRIDGE_HOST, sizeof bridge - 1);
+    }
+    bridge[sizeof bridge - 1] = 0;
+    ota_get_status(ota_s, sizeof ota_s);
+    jesc(ssid_j, sizeof ssid_j, ssid);
+    int ppp = ppp_srv_running() ? 1 : 0;
+    int usb = smeg_usb_connected() ? 1 : 0;
+    snprintf(js, jsz,
+             "{\"fw\":%d,\"fw_str\":\"%s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
+             "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
+             "\"ppp\":%d,\"usb\":%d,\"timeout\":%d,\"ota\":\"%s\"}",
+             SMEG_FW_VERSION, SMEG_FW_VERSION_STR, SMEG_AP_SSID,
+             sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
+             ppp, usb, wifi_cfg_screen_timeout(), ota_s);
+}
+
+static esp_err_t http_status(httpd_req_t *req)
+{
+    char js[1024];
+    build_status_json(js, sizeof js);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, js);
+}
+
+static esp_err_t http_settings(httpd_req_t *req)
+{
+    char ssid[40] = {0}, pass[72] = {0}, bridge[64] = {0}, js[768], ssid_j[80], bridge_j[140];
+    bool wifi_changed = false, any = false;
+    apply_settings(req, &wifi_changed, &any);
+    if (any) {
+        char resp[128];
+        snprintf(resp, sizeof resp, "{\"ok\":true,\"reboot\":%s}", wifi_changed ? "true" : "false");
+        httpd_resp_set_type(req, "application/json; charset=utf-8");
+        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+        httpd_resp_sendstr(req, resp);
+        if (wifi_changed) wifi_cfg_reboot_later();
+        return ESP_OK;
+    }
+    wifi_cfg_load(ssid, sizeof ssid, pass, sizeof pass);
+    wifi_cfg_get_bridge_host(bridge, sizeof bridge);
+    jesc(ssid_j, sizeof ssid_j, ssid);
+    jesc(bridge_j, sizeof bridge_j, bridge);
+    snprintf(js, sizeof js,
+             "{\"ok\":true,\"fw\":%d,\"fw_str\":\"%s\",\"wifi_ssid\":\"%s\",\"wifi_has_pass\":%s,"
+             "\"bridge_host\":\"%s\",\"timeout\":%d,\"ap\":\"%s\",\"ap_pass\":\"%s\"}",
+             SMEG_FW_VERSION, SMEG_FW_VERSION_STR, ssid_j, pass[0] ? "true" : "false",
+             bridge_j, wifi_cfg_screen_timeout(), SMEG_AP_SSID, SMEG_AP_PASS);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, js);
+}
+
+static esp_err_t http_ota(httpd_req_t *req)
+{
+    if (req->method != HTTP_POST) {
+        httpd_resp_set_status(req, "405 Method Not Allowed");
+        return httpd_resp_sendstr(req, "POST only");
+    }
+    if (req->content_len < 1024) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "too small");
+    }
+    if (!ota_ap_begin(req->content_len)) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "ota busy");
+    }
+    uint8_t *buf = malloc(4096);
+    if (!buf) {
+        ota_ap_abort();
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "no mem");
+    }
+    int remaining = (int)req->content_len;
+    bool ok = true;
+    while (remaining > 0) {
+        int to_read = remaining > 4096 ? 4096 : remaining;
+        int r = httpd_req_recv(req, (char *)buf, to_read);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { ok = false; break; }
+        if (!ota_ap_write(buf, r)) { ok = false; break; }
+        remaining -= r;
+    }
+    free(buf);
+    if (!ok || !ota_ap_finish()) {
+        ota_ap_abort();
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "ota failed");
+    }
+    ESP_LOGI(TAG, "OTA AP OK (%u bytes)", (unsigned)req->content_len);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_sendstr(req, "{\"ok\":true,\"reboot\":true}");
+    wifi_cfg_reboot_later();
     return ESP_OK;
 }
 
@@ -142,7 +365,8 @@ void wifi_cfg_start_http(void)
     if (s_srv) return;
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.lru_purge_enable = true;
-    cfg.stack_size = 6144;
+    cfg.stack_size = 8192;
+    cfg.max_uri_handlers = 10;
     if (httpd_start(&s_srv, &cfg) != ESP_OK) {
         ESP_LOGW(TAG, "httpd start fail");
         s_srv = NULL;
@@ -150,8 +374,13 @@ void wifi_cfg_start_http(void)
     }
     httpd_uri_t u1 = { .uri = "/", .method = HTTP_GET, .handler = http_root };
     httpd_uri_t u2 = { .uri = "/save", .method = HTTP_GET, .handler = http_save };
+    httpd_uri_t u3 = { .uri = "/api/status", .method = HTTP_GET, .handler = http_status };
+    httpd_uri_t u4 = { .uri = "/api/settings", .method = HTTP_GET, .handler = http_settings };
+    httpd_uri_t u5 = { .uri = "/api/ota", .method = HTTP_POST, .handler = http_ota };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
+    httpd_register_uri_handler(s_srv, &u3);
+    httpd_register_uri_handler(s_srv, &u4);
+    httpd_register_uri_handler(s_srv, &u5);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }
-

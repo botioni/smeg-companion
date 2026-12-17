@@ -1,0 +1,139 @@
+package ro.smegbridge;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiNetworkSpecifier;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/** Conexiune directa la AP-ul ESP (SMEG-MODEM / 192.168.4.1) pentru setari si OTA. */
+final class EspAp {
+    static final String SSID = "SMEG-MODEM";
+    static final String PASS = "smeg1234";
+    static final String BASE = "http://192.168.4.1";
+
+    interface Cb { void ok(Network net); void fail(String msg); }
+
+    private EspAp() { }
+
+    static ConnectivityManager.NetworkCallback request(Context ctx, Cb cb) {
+        Handler h = new Handler(Looper.getMainLooper());
+        ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) { h.post(() -> cb.fail("Fara ConnectivityManager")); return null; }
+        WifiNetworkSpecifier spec = new WifiNetworkSpecifier.Builder()
+                .setSsid(SSID)
+                .setWpa2Passphrase(PASS)
+                .build();
+        NetworkRequest req = new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(spec)
+                .build();
+        ConnectivityManager.NetworkCallback ncb = new ConnectivityManager.NetworkCallback() {
+            private boolean done = false;
+            @Override public void onAvailable(Network network) {
+                if (done) return;
+                done = true;
+                h.post(() -> cb.ok(network));
+            }
+            @Override public void onUnavailable() {
+                if (done) return;
+                done = true;
+                h.post(() -> cb.fail("Nu m-am putut conecta la " + SSID));
+            }
+        };
+        try {
+            cm.requestNetwork(req, ncb, 30000);
+        } catch (Exception e) {
+            h.post(() -> cb.fail("Eroare WiFi: " + e));
+            return null;
+        }
+        return ncb;
+    }
+
+    static void release(Context ctx, ConnectivityManager.NetworkCallback cb) {
+        if (cb == null) return;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) cm.unregisterNetworkCallback(cb);
+        } catch (Exception ignored) { }
+    }
+
+    private static HttpURLConnection open(Network net, String url, int readTimeout) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) net.openConnection(new URL(url));
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(readTimeout);
+        c.setUseCaches(false);
+        return c;
+    }
+
+    private static byte[] readAll(HttpURLConnection c) throws Exception {
+        InputStream in = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+        if (in == null) return new byte[0];
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] b = new byte[4096];
+        int n;
+        while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+        in.close();
+        return bo.toByteArray();
+    }
+
+    static String get(Network net, String url, int readTimeout) throws Exception {
+        HttpURLConnection c = open(net, url, readTimeout);
+        c.setRequestMethod("GET");
+        try { return new String(readAll(c), "UTF-8"); }
+        finally { c.disconnect(); }
+    }
+
+    static String post(Network net, String url, byte[] body, String contentType) throws Exception {
+        HttpURLConnection c = open(net, url, 90000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", contentType);
+        c.setFixedLengthStreamingMode(body.length);
+        OutputStream out = c.getOutputStream();
+        out.write(body);
+        out.flush();
+        out.close();
+        try { return new String(readAll(c), "UTF-8"); }
+        finally { c.disconnect(); }
+    }
+
+    static byte[] assetBytes(Context ctx, String name) {
+        try (InputStream in = ctx.getAssets().open(name)) {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            return bo.toByteArray();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static String assetText(Context ctx, String name) {
+        byte[] b = assetBytes(ctx, name);
+        if (b == null) return "";
+        try { return new String(b, "UTF-8"); } catch (Exception e) { return ""; }
+    }
+
+    static int assetFwVersion(Context ctx) {
+        String mf = assetText(ctx, "fw/manifest.txt");
+        for (String ln : mf.split("\n")) {
+            ln = ln.trim();
+            if (ln.startsWith("version=")) {
+                try { return Integer.parseInt(ln.substring(8).trim()); } catch (Exception ignored) { }
+            }
+        }
+        return 0;
+    }
+}

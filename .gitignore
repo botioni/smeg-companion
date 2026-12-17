@@ -52,3 +52,10 @@ NOTES.md
 README_SMEG_MAP_BUILDER.md
 smeg_probe/app/src/main/java/ro/smegprobe/VinLocal.java
 unit_now.png
+# ESP modem (generate local)
+esp_modem/build/
+esp_modem/managed_components/
+esp_modem/sdkconfig
+esp_modem/sdkconfig.old
+esp_modem/dependencies.lock
+esp_modem/sdkconfig.ci

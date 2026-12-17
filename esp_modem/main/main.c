@@ -1,0 +1,496 @@
+// SMEG USB modem emulator (ESP32-S3 / T-Dongle-S3)
+// USB CDC-ACM + AT responder -> (next step) PPP server + WiFi NAT
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <ctype.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "esp_log.h"
+#include "esp_err.h"
+#include "esp_timer.h"
+#include "driver/gpio.h"
+#include "driver/spi_master.h"
+#include "esp_lcd_panel_io.h"
+#include "tinyusb.h"
+#include "tinyusb_default_config.h"
+#include "tinyusb_cdc_acm.h"
+#include "nvs_flash.h"
+#include "esp_wifi.h"
+#include "esp_event.h"
+#include "esp_netif.h"
+#include "esp_heap_caps.h"
+#include "ppp_srv.h"
+
+static const char *TAG = "smegmodem";
+
+// ---------------- LCD ST7735 80x160 (landscape 160x80) ----------------
+#define LCD_HOST     SPI2_HOST
+#define LCD_MOSI     3
+#define LCD_SCLK     5
+#define LCD_CS       4
+#define LCD_DC       2
+#define LCD_RST      1
+#define LCD_BL       38
+#define LCD_W        160
+#define LCD_H        80
+
+static esp_lcd_panel_io_handle_t lcd_io;
+static uint16_t *fb;                 // LCD_W * LCD_H
+static bool lcd_ready = false;
+static int64_t screen_on_since = 0;
+static bool screen_on = true;
+
+static const uint8_t *glyph(char c)
+{
+    static const uint8_t g_space[5] = {0,0,0,0,0};
+    static const uint8_t g_dash[5]  = {0x08,0x08,0x08,0x08,0x08};
+    static const uint8_t g_dot[5]   = {0x00,0x60,0x60,0x00,0x00};
+    static const uint8_t g_colon[5] = {0x00,0x36,0x36,0x00,0x00};
+    static const uint8_t g_slash[5] = {0x20,0x10,0x08,0x04,0x02};
+    static const uint8_t g_plus[5]  = {0x08,0x08,0x3E,0x08,0x08};
+    static const uint8_t g_pct[5]   = {0x23,0x13,0x08,0x64,0x62};
+    static const uint8_t g_eq[5]    = {0x14,0x14,0x14,0x14,0x14};
+    static const uint8_t g_bang[5]  = {0x00,0x00,0x5F,0x00,0x00};
+    static const uint8_t g_q[5]     = {0x02,0x01,0x51,0x09,0x06};
+    static const uint8_t g_0[5] = {0x3E,0x51,0x49,0x45,0x3E};
+    static const uint8_t g_1[5] = {0x00,0x42,0x7F,0x40,0x00};
+    static const uint8_t g_2[5] = {0x42,0x61,0x51,0x49,0x46};
+    static const uint8_t g_3[5] = {0x21,0x41,0x45,0x4B,0x31};
+    static const uint8_t g_4[5] = {0x18,0x14,0x12,0x7F,0x10};
+    static const uint8_t g_5[5] = {0x27,0x45,0x45,0x45,0x39};
+    static const uint8_t g_6[5] = {0x3C,0x4A,0x49,0x49,0x30};
+    static const uint8_t g_7[5] = {0x01,0x71,0x09,0x05,0x03};
+    static const uint8_t g_8[5] = {0x36,0x49,0x49,0x49,0x36};
+    static const uint8_t g_9[5] = {0x06,0x49,0x49,0x29,0x1E};
+    static const uint8_t g_A[5] = {0x7E,0x11,0x11,0x11,0x7E};
+    static const uint8_t g_B[5] = {0x7F,0x49,0x49,0x49,0x36};
+    static const uint8_t g_C[5] = {0x3E,0x41,0x41,0x41,0x22};
+    static const uint8_t g_D[5] = {0x7F,0x41,0x41,0x22,0x1C};
+    static const uint8_t g_E[5] = {0x7F,0x49,0x49,0x49,0x41};
+    static const uint8_t g_F[5] = {0x7F,0x09,0x09,0x09,0x01};
+    static const uint8_t g_G[5] = {0x3E,0x41,0x49,0x49,0x7A};
+    static const uint8_t g_H[5] = {0x7F,0x08,0x08,0x08,0x7F};
+    static const uint8_t g_I[5] = {0x00,0x41,0x7F,0x41,0x00};
+    static const uint8_t g_J[5] = {0x20,0x40,0x41,0x3F,0x01};
+    static const uint8_t g_K[5] = {0x7F,0x08,0x14,0x22,0x41};
+    static const uint8_t g_L[5] = {0x7F,0x40,0x40,0x40,0x40};
+    static const uint8_t g_M[5] = {0x7F,0x02,0x0C,0x02,0x7F};
+    static const uint8_t g_N[5] = {0x7F,0x04,0x08,0x10,0x7F};
+    static const uint8_t g_O[5] = {0x3E,0x41,0x41,0x41,0x3E};
+    static const uint8_t g_P[5] = {0x7F,0x09,0x09,0x09,0x06};
+    static const uint8_t g_Q[5] = {0x3E,0x41,0x51,0x21,0x5E};
+    static const uint8_t g_R[5] = {0x7F,0x09,0x19,0x29,0x46};
+    static const uint8_t g_S[5] = {0x46,0x49,0x49,0x49,0x31};
+    static const uint8_t g_T[5] = {0x01,0x01,0x7F,0x01,0x01};
+    static const uint8_t g_U[5] = {0x3F,0x40,0x40,0x40,0x3F};
+    static const uint8_t g_V[5] = {0x1F,0x20,0x40,0x20,0x1F};
+    static const uint8_t g_W[5] = {0x3F,0x40,0x38,0x40,0x3F};
+    static const uint8_t g_X[5] = {0x63,0x14,0x08,0x14,0x63};
+    static const uint8_t g_Y[5] = {0x07,0x08,0x70,0x08,0x07};
+    static const uint8_t g_Z[5] = {0x61,0x51,0x49,0x45,0x43};
+    c = (char)toupper((unsigned char)c);
+    switch (c) {
+    case ' ': return g_space;
+    case '-': return g_dash;
+    case '.': return g_dot;
+    case ':': return g_colon;
+    case '/': return g_slash;
+    case '+': return g_plus;
+    case '%': return g_pct;
+    case '=': return g_eq;
+    case '!': return g_bang;
+    case '?': return g_q;
+    case '0': return g_0; case '1': return g_1; case '2': return g_2; case '3': return g_3;
+    case '4': return g_4; case '5': return g_5; case '6': return g_6; case '7': return g_7;
+    case '8': return g_8; case '9': return g_9;
+    case 'A': return g_A; case 'B': return g_B; case 'C': return g_C; case 'D': return g_D;
+    case 'E': return g_E; case 'F': return g_F; case 'G': return g_G; case 'H': return g_H;
+    case 'I': return g_I; case 'J': return g_J; case 'K': return g_K; case 'L': return g_L;
+    case 'M': return g_M; case 'N': return g_N; case 'O': return g_O; case 'P': return g_P;
+    case 'Q': return g_Q; case 'R': return g_R; case 'S': return g_S; case 'T': return g_T;
+    case 'U': return g_U; case 'V': return g_V; case 'W': return g_W; case 'X': return g_X;
+    case 'Y': return g_Y; case 'Z': return g_Z;
+    default: return g_space;
+    }
+}
+
+static void lcd_cmd(uint8_t cmd, const uint8_t *data, size_t len)
+{
+    if (!lcd_io) return;
+    esp_lcd_panel_io_tx_param(lcd_io, cmd, data, len);
+}
+
+static void lcd_init(void)
+{
+    gpio_config_t io_conf = {
+        .pin_bit_mask = (1ULL << LCD_BL) | (1ULL << LCD_RST),
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    gpio_config(&io_conf);
+    gpio_set_level(LCD_BL, 1);
+    gpio_set_level(LCD_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    gpio_set_level(LCD_RST, 0);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    gpio_set_level(LCD_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(120));
+
+    spi_bus_config_t buscfg = {
+        .mosi_io_num = LCD_MOSI,
+        .miso_io_num = -1,
+        .sclk_io_num = LCD_SCLK,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = LCD_W * LCD_H * 2 + 16,
+    };
+    if (spi_bus_initialize(LCD_HOST, &buscfg, SPI_DMA_CH_AUTO) != ESP_OK) {
+        ESP_LOGW(TAG, "spi bus init fail");
+        return;
+    }
+    esp_lcd_panel_io_spi_config_t io_config = {
+        .dc_gpio_num = LCD_DC,
+        .cs_gpio_num = LCD_CS,
+        .pclk_hz = 20 * 1000 * 1000,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+        .spi_mode = 0,
+        .trans_queue_depth = 10,
+    };
+    if (esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)LCD_HOST, &io_config, &lcd_io) != ESP_OK) {
+        ESP_LOGW(TAG, "lcd io fail");
+        return;
+    }
+
+    lcd_cmd(0x01, NULL, 0); vTaskDelay(pdMS_TO_TICKS(150));   // SWRESET
+    lcd_cmd(0x11, NULL, 0); vTaskDelay(pdMS_TO_TICKS(120));   // SLPOUT
+    static const uint8_t frm1[] = {0x01, 0x2C, 0x2D};
+    static const uint8_t frm3[] = {0x01, 0x2C, 0x2D, 0x01, 0x2C, 0x2D};
+    static const uint8_t invc[] = {0x07};
+    static const uint8_t pw1[]  = {0xA2, 0x02, 0x84};
+    static const uint8_t pw2[]  = {0xC5};
+    static const uint8_t pw3[]  = {0x0A, 0x00};
+    static const uint8_t pw4[]  = {0x8A, 0x2A};
+    static const uint8_t pw5[]  = {0x8A, 0xEE};
+    static const uint8_t vm1[]  = {0x0E};
+    static const uint8_t madctl[] = {0x60};                   // landscape
+    static const uint8_t colmod[] = {0x05};                   // 16 bit
+    static const uint8_t gm1[] = {0x02,0x1C,0x07,0x12,0x37,0x32,0x29,0x2D,0x29,0x25,0x2B,0x39,0x00,0x01,0x03,0x10};
+    static const uint8_t gm2[] = {0x03,0x1D,0x07,0x06,0x2E,0x2C,0x29,0x2D,0x2E,0x2E,0x37,0x3F,0x00,0x00,0x02,0x10};
+
+    lcd_cmd(0xB1, frm1, sizeof frm1);
+    lcd_cmd(0xB2, frm1, sizeof frm1);
+    lcd_cmd(0xB3, frm3, sizeof frm3);
+    lcd_cmd(0xB4, invc, sizeof invc);
+    lcd_cmd(0xC0, pw1, sizeof pw1);
+    lcd_cmd(0xC1, pw2, sizeof pw2);
+    lcd_cmd(0xC2, pw3, sizeof pw3);
+    lcd_cmd(0xC3, pw4, sizeof pw4);
+    lcd_cmd(0xC4, pw5, sizeof pw5);
+    lcd_cmd(0xC5, vm1, sizeof vm1);
+    lcd_cmd(0x20, NULL, 0);                                   // INVOFF
+    lcd_cmd(0x36, madctl, sizeof madctl);
+    lcd_cmd(0x3A, colmod, sizeof colmod);
+    lcd_cmd(0xE0, gm1, sizeof gm1);
+    lcd_cmd(0xE1, gm2, sizeof gm2);
+    lcd_cmd(0x29, NULL, 0);                                   // DISPON
+
+    fb = heap_caps_malloc(LCD_W * LCD_H * 2, MALLOC_CAP_DMA);
+    if (!fb) return;
+    memset(fb, 0, LCD_W * LCD_H * 2);
+    lcd_ready = true;
+    screen_on_since = esp_timer_get_time();
+    ESP_LOGI(TAG, "lcd ok");
+}
+
+static void lcd_flush(void)
+{
+    if (!lcd_ready) return;
+    // 16 bit big-endian
+    uint8_t *raw = (uint8_t *)fb;
+    for (int i = 0; i < LCD_W * LCD_H; i++) {
+        uint8_t t = raw[2 * i]; raw[2 * i] = raw[2 * i + 1]; raw[2 * i + 1] = t;
+    }
+    uint16_t x0 = 1, x1 = LCD_W, y0 = 26, y1 = 26 + LCD_H - 1;
+    uint8_t c[4];
+    c[0] = x0 >> 8; c[1] = x0 & 0xFF; c[2] = x1 >> 8; c[3] = x1 & 0xFF;
+    lcd_cmd(0x2A, c, 4);
+    c[0] = y0 >> 8; c[1] = y0 & 0xFF; c[2] = y1 >> 8; c[3] = y1 & 0xFF;
+    lcd_cmd(0x2B, c, 4);
+    esp_lcd_panel_io_tx_color(lcd_io, 0x2C, (const uint8_t *)fb, LCD_W * LCD_H * 2);
+}
+
+static void lcd_clear(uint16_t color)
+{
+    if (!fb) return;
+    for (int i = 0; i < LCD_W * LCD_H; i++) fb[i] = color;
+}
+
+static void lcd_char(int x, int y, char ch, uint16_t color, int scale)
+{
+    if (!fb) return;
+    const uint8_t *g = glyph(ch);
+    for (int col = 0; col < 5; col++) {
+        uint8_t bits = g[col];
+        for (int row = 0; row < 7; row++) {
+            if (bits & (1 << row)) {
+                for (int sx = 0; sx < scale; sx++)
+                    for (int sy = 0; sy < scale; sy++) {
+                        int px = x + col * scale + sx;
+                        int py = y + row * scale + sy;
+                        if (px >= 0 && px < LCD_W && py >= 0 && py < LCD_H)
+                            fb[py * LCD_W + px] = color;
+                    }
+            }
+        }
+    }
+}
+
+static void lcd_text(int x, int y, const char *s, uint16_t color)
+{
+    for (; *s; s++, x += 6)
+        lcd_char(x, y, *s, color, 1);
+}
+
+// ---------------- status for display ----------------
+static volatile int usb_connected = 0;
+static volatile int at_count = 0;
+static char last_at[24] = "-";
+static volatile int ppp_state = 0;      // 0 off, 1 ready/connect
+static char wifi_line[24] = "WIFI OFF";
+static char ip_line[24] = "-";
+static int wifi_state = 0;              // 0 off, 1 connecting, 2 got ip, 3 fail
+
+static void screen_wake(void)
+{
+    screen_on_since = esp_timer_get_time();
+    if (!screen_on && lcd_ready) {
+        gpio_set_level(LCD_BL, 1);
+        screen_on = true;
+    }
+}
+
+static void screen_task(void *arg)
+{
+    char l1[96], l2[96], l3[96], l4[96];
+    while (1) {
+        int64_t idle_ms = (esp_timer_get_time() - screen_on_since) / 1000;
+        if (screen_on && idle_ms > (int64_t)CONFIG_SMEG_SCREEN_TIMEOUT_S * 1000) {
+            gpio_set_level(LCD_BL, 0);
+            screen_on = false;
+        }
+        if (screen_on && lcd_ready) {
+            lcd_clear(0x0000);
+            lcd_text(2, 2, "SMEG USB3G", 0x07E0);
+            snprintf(l1, sizeof l1, "USB: %s", usb_connected ? "CDC OK" : "WAIT");
+            snprintf(l2, sizeof l2, "AT:%d %s", at_count, last_at);
+            snprintf(l3, sizeof l3, "PPP: %s", (ppp_state && ppp_srv_running()) ? "RUNNING" : (ppp_state ? "START.." : "OFF"));
+            snprintf(l4, sizeof l4, "%s %s", wifi_line, ip_line);
+            lcd_text(2, 14, l1, 0xFFFF);
+            lcd_text(2, 26, l2, 0xFFFF);
+            lcd_text(2, 38, l3, 0xFFFF);
+            lcd_text(2, 50, l4, 0x07FF);
+            lcd_text(2, 66, "v0.1 usb modem", 0x8410);
+            lcd_flush();
+        }
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+
+// ---------------- USB CDC-ACM + AT ----------------
+#define RX_BUF_SIZE CONFIG_TINYUSB_CDC_RX_BUFSIZE + 1
+typedef struct {
+    uint8_t buf[RX_BUF_SIZE];
+    size_t len;
+    uint8_t itf;
+} cdc_msg_t;
+
+static QueueHandle_t cdc_q;
+
+static void cdc_rx_cb(int itf, cdcacm_event_t *event)
+{
+    uint8_t tmp[RX_BUF_SIZE];
+    size_t n = 0;
+    if (tinyusb_cdcacm_read(itf, tmp, CONFIG_TINYUSB_CDC_RX_BUFSIZE, &n) == ESP_OK && n > 0) {
+        cdc_msg_t m;
+        memcpy(m.buf, tmp, n);
+        m.len = n;
+        m.itf = (uint8_t)itf;
+        xQueueSend(cdc_q, &m, 0);
+    }
+}
+
+static void cdc_line_cb(int itf, cdcacm_event_t *event)
+{
+    usb_connected = event->line_state_changed_data.dtr ? 1 : 0;
+}
+
+static void cdc_send(const char *s)
+{
+    tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, (const uint8_t *)s, strlen(s));
+    tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, 0);
+}
+
+static int echo_on = 1;
+static char line_buf[256];
+static int line_len = 0;
+static volatile int in_ppp = 0;
+
+static void at_handle(char *line)
+{
+    // trim
+    while (*line == ' ' || *line == '\t') line++;
+    int n = (int)strlen(line);
+    while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n' || line[n - 1] == ' ')) line[--n] = 0;
+    if (n == 0) return;
+
+    at_count++;
+    strncpy(last_at, line, sizeof(last_at) - 1);
+    last_at[sizeof(last_at) - 1] = 0;
+    screen_wake();
+    ESP_LOGI(TAG, "AT: %s", line);
+
+    if (strcmp(line, "AT") == 0) { cdc_send("\r\nOK\r\n"); return; }
+    if (strcmp(line, "ATE0") == 0) { echo_on = 0; cdc_send("\r\nOK\r\n"); return; }
+    if (strcmp(line, "ATE1") == 0) { echo_on = 1; cdc_send("\r\nOK\r\n"); return; }
+    if (strcmp(line, "ATI") == 0 || strcmp(line, "AT+CGMI") == 0 || strcmp(line, "AT+GMI") == 0) {
+        cdc_send("\r\nSMEG\r\nOK\r\n"); return;
+    }
+    if (strcmp(line, "AT+CGMM") == 0 || strcmp(line, "AT+GMM") == 0) {
+        cdc_send("\r\nSMEG-USB-3G\r\nOK\r\n"); return;
+    }
+    if (strcmp(line, "AT+CGMR") == 0 || strcmp(line, "AT+GMR") == 0) {
+        cdc_send("\r\nSMEG_MODEM_1.0\r\nOK\r\n"); return;
+    }
+    if (strcmp(line, "AT+CGSN") == 0 || strcmp(line, "AT+GSN") == 0) {
+        cdc_send("\r\n352099001761481\r\nOK\r\n"); return;
+    }
+    if (strcmp(line, "AT+CSQ") == 0) { cdc_send("\r\n+CSQ: 20,99\r\n\r\nOK\r\n"); return; }
+    if (strcmp(line, "AT+CREG?") == 0) { cdc_send("\r\n+CREG: 0,1\r\n\r\nOK\r\n"); return; }
+    if (strcmp(line, "AT+CGREG?") == 0) { cdc_send("\r\n+CGREG: 0,1\r\n\r\nOK\r\n"); return; }
+    if (strcmp(line, "AT+COPS?") == 0) { cdc_send("\r\n+COPS: 0,0,\"SMEG\"\r\n\r\nOK\r\n"); return; }
+    if (strcmp(line, "AT+CPIN?") == 0) { cdc_send("\r\n+CPIN: READY\r\n\r\nOK\r\n"); return; }
+    if (strcmp(line, "AT+CFUN?") == 0) { cdc_send("\r\n+CFUN: 1\r\n\r\nOK\r\n"); return; }
+    if (strncmp(line, "AT+CGDCONT", 10) == 0) { cdc_send("\r\nOK\r\n"); return; }
+    if (strncmp(line, "AT+CGACT", 8) == 0) { cdc_send("\r\nOK\r\n"); return; }
+    if (strncmp(line, "AT+CFUN=", 8) == 0) { cdc_send("\r\nOK\r\n"); return; }
+    if (strncmp(line, "AT+CEREG", 8) == 0) { cdc_send("\r\n+CEREG: 0,1\r\n\r\nOK\r\n"); return; }
+    if (strncmp(line, "AT+CGATT", 8) == 0) { cdc_send("\r\n+CGATT: 1\r\n\r\nOK\r\n"); return; }
+    if (strncmp(line, "AT&F", 4) == 0 || strncmp(line, "ATZ", 3) == 0) { cdc_send("\r\nOK\r\n"); return; }
+    if (strncmp(line, "ATD*99", 6) == 0) {
+        cdc_send("\r\nCONNECT\r\n");
+        in_ppp = 1;
+        ppp_state = 1;
+        ppp_srv_start();
+        screen_wake();
+        ESP_LOGI(TAG, "PPP requested");
+        return;
+    }
+    if (strcmp(line, "ATH") == 0 || strcmp(line, "ATH0") == 0) {
+        in_ppp = 0; ppp_state = 0; cdc_send("\r\nOK\r\n"); return;
+    }
+    if (strncmp(line, "AT", 2) == 0) { cdc_send("\r\nOK\r\n"); return; }
+    cdc_send("\r\nERROR\r\n");
+}
+
+static void cdc_task(void *arg)
+{
+    cdc_msg_t m;
+    while (1) {
+        if (xQueueReceive(cdc_q, &m, portMAX_DELAY)) {
+            usb_connected = 1;
+            screen_wake();
+            if (in_ppp) {
+                ppp_srv_input(m.buf, m.len);
+                continue;
+            }
+            for (size_t i = 0; i < m.len; i++) {
+                char ch = (char)m.buf[i];
+                if (echo_on) tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, (const uint8_t *)&ch, 1);
+                if (ch == '\r' || ch == '\n') {
+                    if (line_len > 0) {
+                        line_buf[line_len] = 0;
+                        at_handle(line_buf);
+                        line_len = 0;
+                    }
+                } else if (line_len < (int)sizeof(line_buf) - 1) {
+                    line_buf[line_len++] = ch;
+                }
+            }
+            tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, 0);
+        }
+    }
+}
+
+// ---------------- WiFi STA (pentru NAT, mai tarziu) ----------------
+static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_state = 3;
+        strcpy(wifi_line, "WIFI RETRY");
+        esp_wifi_connect();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *ev = (ip_event_got_ip_t *)data;
+        wifi_state = 2;
+        strcpy(wifi_line, "WIFI OK");
+        snprintf(ip_line, sizeof ip_line, IPSTR, IP2STR(&ev->ip_info.ip));
+        ESP_LOGI(TAG, "wifi ip " IPSTR, IP2STR(&ev->ip_info.ip));
+    }
+}
+
+static void wifi_start(void)
+{
+    if (strlen(CONFIG_SMEG_WIFI_SSID) == 0) {
+        strcpy(wifi_line, "WIFI OFF");
+        return;
+    }
+    strcpy(wifi_line, "WIFI ...");
+    wifi_state = 1;
+    esp_netif_t *sta = esp_netif_create_default_wifi_sta();
+    ppp_srv_set_sta_netif(sta);
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    esp_wifi_init(&cfg);
+    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event, NULL, NULL);
+    esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event, NULL, NULL);
+    wifi_config_t wc = {0};
+    strncpy((char *)wc.sta.ssid, CONFIG_SMEG_WIFI_SSID, sizeof wc.sta.ssid - 1);
+    strncpy((char *)wc.sta.password, CONFIG_SMEG_WIFI_PASS, sizeof wc.sta.password - 1);
+    wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    esp_wifi_start();
+}
+
+void app_main(void)
+{
+    esp_err_t r = nvs_flash_init();
+    if (r == ESP_ERR_NVS_NO_FREE_PAGES || r == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nvs_flash_init();
+    }
+    ESP_LOGI(TAG, "SMEG USB modem starting");
+    lcd_init();
+    esp_netif_init();
+    esp_event_loop_create_default();
+    ppp_srv_init();
+    wifi_start();
+
+    cdc_q = xQueueCreate(8, sizeof(cdc_msg_t));
+    const tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
+    ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
+    tinyusb_config_cdcacm_t acm_cfg = {
+        .cdc_port = TINYUSB_CDC_ACM_0,
+        .callback_rx = &cdc_rx_cb,
+        .callback_rx_wanted_char = NULL,
+        .callback_line_state_changed = &cdc_line_cb,
+        .callback_line_coding_changed = NULL,
+    };
+    ESP_ERROR_CHECK(tinyusb_cdcacm_init(&acm_cfg));
+
+    xTaskCreate(cdc_task, "cdc", 4096, NULL, 10, NULL);
+    xTaskCreate(screen_task, "lcd", 3072, NULL, 5, NULL);
+    ESP_LOGI(TAG, "ready");
+}

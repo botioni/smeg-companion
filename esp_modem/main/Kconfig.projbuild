@@ -1,0 +1,15 @@
+menu "SMEG Modem"
+
+    config SMEG_WIFI_SSID
+        string "WiFi SSID (gol = fara WiFi)"
+        default ""
+
+    config SMEG_WIFI_PASS
+        string "WiFi parola"
+        default ""
+
+    config SMEG_SCREEN_TIMEOUT_S
+        int "Stinge display dupa (secunde)"
+        default 180
+
+endmenu

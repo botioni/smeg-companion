@@ -16,6 +16,7 @@
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tinyusb_cdc_acm.h"
+#include "tusb.h"
 #include "nvs_flash.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
@@ -272,7 +273,7 @@ static void lcd_text(int x, int y, const char *s, uint16_t color)
 
 // ---------------- status for display ----------------
 static volatile int usb_connected = 0;
-int smeg_usb_connected(void) { return usb_connected; }
+int smeg_usb_connected(void) { return usb_connected || tud_mounted(); }
 static volatile int at_count = 0;
 static char last_at[24] = "-";
 static volatile int ppp_state = 0;      // 0 off, 1 ready/connect
@@ -301,7 +302,7 @@ static void screen_task(void *arg)
         if (screen_on && lcd_ready) {
             lcd_clear(0x0000);
             lcd_text(2, 2, "SMEG USB3G", 0x07E0);
-            snprintf(l1, sizeof l1, "USB: %s", usb_connected ? "CDC OK" : "WAIT");
+            snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "CDC OK" : "WAIT");
             snprintf(l2, sizeof l2, "AT:%d %s", at_count, last_at);
             snprintf(l3, sizeof l3, "PPP: %s", (ppp_state && ppp_srv_running()) ? "RUNNING" : (ppp_state ? "START.." : "OFF"));
             snprintf(l4, sizeof l4, "%s %s", wifi_line, ip_line);

@@ -1,0 +1,413 @@
+// CDC-EEM device (TinyUSB class driver custom) + netif lwIP + server HTTP pentru unitatea SMEG+.
+// Referinta: psakey (gadget Linux eem 243a:0001, cheie 192.168.0.2/30, web pe :8080).
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_log.h"
+#include "esp_err.h"
+#include "esp_netif.h"
+#include "esp_netif_net_stack.h"
+#include "esp_http_server.h"
+#include "tinyusb.h"
+#include "tinyusb_default_config.h"
+#include "tusb.h"
+#include "device/usbd_pvt.h"
+#include "eem.h"
+#include "ble_srv.h"
+#include "fw_ver.h"
+
+static const char *TAG = "eem";
+
+#define EEM_BUF      1600           // multiplu de 64
+#define TX_SLOTS     8
+#define FRAME_MAX    1514
+
+// ---------------- descriptori ----------------
+static const tusb_desc_device_t s_dev_desc = {
+    .bLength = sizeof(tusb_desc_device_t),
+    .bDescriptorType = TUSB_DESC_DEVICE,
+    .bcdUSB = 0x0200,
+    .bDeviceClass = 0x00,
+    .bDeviceSubClass = 0x00,
+    .bDeviceProtocol = 0x00,
+    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
+    .idVendor = 0x243a,             // Peugeot
+    .idProduct = 0x0001,            // Connect Apps
+    .bcdDevice = 0x0226,
+    .iManufacturer = 0x01,
+    .iProduct = 0x02,
+    .iSerialNumber = 0x03,
+    .bNumConfigurations = 0x01,
+};
+
+static const char s_lang[2] = { 0x09, 0x04 };
+static const char *s_strings[] = { s_lang, "Aperture Science", "PSAKey", "CAFEDECA" };
+
+#define EP_EEM_OUT 0x01
+#define EP_EEM_IN  0x81
+#define CFG_LEN (9 + 9 + 7 + 7)
+static const uint8_t s_cfg_desc[CFG_LEN] = {
+    TUD_CONFIG_DESCRIPTOR(1, 1, 0, CFG_LEN, 0x80, 500),
+    // interfata EEM: clasa 2 (CDC), subclasa 0x0C (EEM), protocol 0x07 (EEM)
+    9, TUSB_DESC_INTERFACE, 0, 0, 2, 0x02, 0x0C, 0x07, 0,
+    7, TUSB_DESC_ENDPOINT, EP_EEM_IN,  TUSB_XFER_BULK, 64, 0, 0,
+    7, TUSB_DESC_ENDPOINT, EP_EEM_OUT, TUSB_XFER_BULK, 64, 0, 0,
+};
+
+// ---------------- stare ----------------
+static uint8_t s_ep_in, s_ep_out;
+static volatile bool s_mounted;
+static volatile bool s_tx_busy;
+static volatile bool s_zlp_pending;
+static volatile uint8_t s_inflight;      // 0 nimic, 1 slot, 2 ZLP
+static uint8_t s_rx_buf[EEM_BUF] TU_ATTR_ALIGNED(4);
+
+typedef struct { uint16_t len; uint8_t d[EEM_BUF]; } slot_t;
+static slot_t s_slot[TX_SLOTS] TU_ATTR_ALIGNED(4);
+static volatile uint8_t s_head, s_tail;     // head = scriere, tail = in curs de trimitere
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static volatile uint32_t s_rx_frames, s_tx_frames, s_echo, s_http, s_drop;
+static esp_netif_t *s_netif;
+
+// ---------------- TX ----------------
+static void tx_pump(void *arg)
+{
+    (void)arg;
+    if (!s_ep_in || s_tx_busy) return;
+    if (s_zlp_pending) {
+        s_zlp_pending = false;
+        s_tx_busy = true;
+        s_inflight = 2;
+        if (!usbd_edpt_xfer(0, s_ep_in, s_slot[0].d, 0, false)) { s_tx_busy = false; s_inflight = 0; }
+        return;
+    }
+    if (s_tail == s_head) return;
+    slot_t *s = &s_slot[s_tail % TX_SLOTS];
+    s_tx_busy = true;
+    s_inflight = 1;
+    if (!usbd_edpt_xfer(0, s_ep_in, s->d, s->len, false)) {
+        s_tx_busy = false;
+        s_inflight = 0;
+        s_tail++;               // renunta la pachet
+    }
+}
+
+static bool slot_push(const uint8_t *hdr_and_payload, uint16_t len)
+{
+    bool ok = false;
+    portENTER_CRITICAL(&s_mux);
+    if ((uint8_t)(s_head - s_tail) < TX_SLOTS) {
+        slot_t *s = &s_slot[s_head % TX_SLOTS];
+        memcpy(s->d, hdr_and_payload, len);
+        s->len = len;
+        s_head++;
+        ok = true;
+    }
+    portEXIT_CRITICAL(&s_mux);
+    if (!ok) s_drop++;
+    return ok;
+}
+
+// lwIP -> USB: frame Ethernet -> pachet EEM data (header 2 + frame + CRC 0xdeadbeef)
+static esp_err_t eem_transmit(void *h, void *buffer, size_t len)
+{
+    (void)h;
+    if (!s_mounted || len == 0 || len > FRAME_MAX) return ESP_OK;
+    uint8_t tmp[2 + FRAME_MAX + 4];
+    uint16_t pl = (uint16_t)(len + 4);
+    tmp[0] = pl & 0xFF;
+    tmp[1] = (pl >> 8) & 0x3F;          // bmType=0 (data), bmCRC=0 (deadbeef)
+    memcpy(tmp + 2, buffer, len);
+    tmp[2 + len + 0] = 0xEF; tmp[2 + len + 1] = 0xBE;
+    tmp[2 + len + 2] = 0xAD; tmp[2 + len + 3] = 0xDE;
+    if (slot_push(tmp, (uint16_t)(len + 6))) {
+        s_tx_frames++;
+        usbd_defer_func(tx_pump, NULL, false);
+    }
+    return ESP_OK;
+}
+
+static esp_err_t eem_transmit_wrap(void *h, void *buffer, size_t len) { return eem_transmit(h, buffer, len); }
+
+static void eem_free_rx(void *h, void *buffer) { (void)h; free(buffer); }
+
+// ---------------- RX ----------------
+static void rx_frame(const uint8_t *f, size_t n)
+{
+    s_rx_frames++;
+    if (s_rx_frames <= 12 && n >= 14)
+        ESP_LOGI(TAG, "rx #%u len=%u type=%02x%02x src=%02x:%02x:%02x:%02x:%02x:%02x",
+                 (unsigned)s_rx_frames, (unsigned)n, f[12], f[13], f[6], f[7], f[8], f[9], f[10], f[11]);
+    if (!s_netif || n < 14) return;
+    void *copy = malloc(n);
+    if (!copy) return;
+    memcpy(copy, f, n);
+    if (esp_netif_receive(s_netif, copy, n, NULL) != ESP_OK) free(copy);
+}
+
+static void rx_parse(const uint8_t *b, size_t n)
+{
+    size_t i = 0;
+    while (i + 2 <= n) {
+        uint16_t h = (uint16_t)(b[i] | (b[i + 1] << 8));
+        i += 2;
+        if (h == 0) continue;
+        if (h & 0x8000) {                               // comanda EEM
+            unsigned cmd = (h >> 11) & 7, param = h & 0x3FF;
+            if (cmd == 0) {                             // Echo -> EchoResponse cu acelasi payload
+                s_echo++;
+                if (i + param > n) break;
+                uint8_t tmp[2 + 1024];
+                uint16_t rh = 0x8000 | (1 << 11) | param;
+                tmp[0] = rh & 0xFF; tmp[1] = rh >> 8;
+                memcpy(tmp + 2, b + i, param);
+                if (slot_push(tmp, (uint16_t)(2 + param))) usbd_defer_func(tx_pump, NULL, false);
+                i += param;
+            } else if (cmd == 1) {                      // EchoResponse
+                if (i + param > n) break;
+                i += param;
+            }                                           // Suspend/Response hints, Tickle: fara payload
+        } else {                                        // frame Ethernet + CRC32
+            size_t len = h & 0x3FFF;
+            if (len < 4 || i + len > n) break;
+            rx_frame(b + i, len - 4);
+            i += len;
+        }
+    }
+}
+
+// ---------------- driver de clasa TinyUSB ----------------
+static void d_init(void) {}
+static bool d_deinit(void) { return true; }
+static void d_reset(uint8_t rhport)
+{
+    (void)rhport;
+    s_ep_in = s_ep_out = 0;
+    s_tx_busy = false;
+    s_zlp_pending = false;
+    s_inflight = 0;
+    s_head = s_tail = 0;
+    s_mounted = false;
+}
+
+static uint16_t d_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_t max_len)
+{
+    if (itf->bInterfaceClass != 0x02 || itf->bInterfaceSubClass != 0x0C || itf->bInterfaceProtocol != 0x07) return 0;
+    uint16_t drv_len = sizeof(tusb_desc_interface_t) + 2 * sizeof(tusb_desc_endpoint_t);
+    if (max_len < drv_len) return 0;
+    if (!usbd_open_edpt_pair(rhport, tu_desc_next(itf), 2, TUSB_XFER_BULK, &s_ep_out, &s_ep_in)) return 0;
+    s_head = s_tail = 0;
+    s_tx_busy = false;
+    s_mounted = true;
+    usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false);
+    ESP_LOGI(TAG, "EEM deschis: out=0x%02x in=0x%02x", s_ep_out, s_ep_in);
+    return drv_len;
+}
+
+static bool d_control(uint8_t rhport, uint8_t stage, tusb_control_request_t const *req)
+{
+    if (stage != CONTROL_STAGE_SETUP) return true;
+    if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_STANDARD) {
+        if (req->bRequest == TUSB_REQ_SET_INTERFACE) {
+            ESP_LOGI(TAG, "SET_INTERFACE alt=%u", req->wValue);
+            return tud_control_status(rhport, req);
+        }
+        if (req->bRequest == TUSB_REQ_GET_INTERFACE) {
+            static uint8_t alt = 0;
+            return tud_control_xfer(rhport, req, &alt, 1);
+        }
+    }
+    ESP_LOGW(TAG, "control necunoscut type=%u req=0x%02x", req->bmRequestType_bit.type, req->bRequest);
+    return false;
+}
+
+static bool d_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
+{
+    if (ep == s_ep_out && ep) {
+        if (res == XFER_RESULT_SUCCESS && n) rx_parse(s_rx_buf, n);
+        usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false);
+    } else if (ep == s_ep_in && ep) {
+        if (s_inflight == 1 && s_tail != s_head) {
+            uint16_t l = s_slot[s_tail % TX_SLOTS].len;
+            s_tail++;
+            if (l && (l % 64) == 0) s_zlp_pending = true;
+        }
+        s_inflight = 0;
+        s_tx_busy = false;
+        tx_pump(NULL);
+    }
+    return true;
+}
+
+static const usbd_class_driver_t s_driver = {
+    .name = "EEM",
+    .init = d_init, .deinit = d_deinit, .reset = d_reset, .open = d_open,
+    .control_xfer_cb = d_control, .xfer_cb = d_xfer, .xfer_isr = NULL, .sof = NULL,
+};
+
+usbd_class_driver_t const *usbd_app_driver_get_cb(uint8_t *driver_count)
+{
+    *driver_count = 1;
+    return &s_driver;
+}
+
+// ---------------- netif ----------------
+typedef struct { esp_netif_driver_base_t base; } eem_drv_t;
+static eem_drv_t s_drv;
+
+static esp_err_t post_attach(esp_netif_t *n, esp_netif_iodriver_handle h)
+{
+    eem_drv_t *d = (eem_drv_t *)h;
+    d->base.netif = n;
+    esp_netif_driver_ifconfig_t ifc = {
+        .handle = d,
+        .transmit = eem_transmit_wrap,
+        .driver_free_rx_buffer = eem_free_rx,
+    };
+    return esp_netif_set_driver_config(n, &ifc);
+}
+
+static const esp_netif_ip_info_t s_ip = {
+    .ip      = { .addr = ESP_IP4TOADDR(192, 168, 0, 2) },
+    .netmask = { .addr = ESP_IP4TOADDR(255, 255, 255, 252) },
+    .gw      = { .addr = ESP_IP4TOADDR(192, 168, 0, 1) },
+};
+
+// ---------------- HTTP :8080 ----------------
+static const char PAGE[] =
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>SMEG ESP</title>"
+    "<style>body{margin:46px 0 0 0;background:#000;color:#fff;font-size:22px}"
+    "h1{text-align:center;font-size:26px}#d{padding:10px 20px}</style></head><body>"
+    "<h1>SMEG ESP v" SMEG_FW_VERSION_STR " - EEM OK</h1><div id=\"d\">...</div>"
+    "<script>function g(){var x=new XMLHttpRequest();x.open('GET','/api/phone?t='+(new Date()).getTime(),true);"
+    "x.onreadystatechange=function(){if(x.readyState!=4)return;var t=x.status==200?x.responseText:'eroare '+x.status;"
+    "var e=document.getElementById('d');t=t.length>600?t.substring(0,600):t;if('textContent' in e)e.textContent=t;else e.innerText=t;};x.send(null);}"
+    "g();setInterval(g,3000);</script></body></html>";
+
+static void log_req(httpd_req_t *req)
+{
+    s_http++;
+    char host[48] = "";
+    httpd_req_get_hdr_value_str(req, "Host", host, sizeof host);
+    ESP_LOGI(TAG, "HTTP %s host=%s", req->uri, host);
+}
+
+static esp_err_t h_index(httpd_req_t *req)
+{
+    log_req(req);
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, PAGE, sizeof PAGE - 1);
+}
+
+static esp_err_t h_res(httpd_req_t *req)
+{
+    log_req(req);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"href\":[],\"main\":\"/index.html\"}");
+}
+
+static esp_err_t h_redirect_res(httpd_req_t *req)
+{
+    log_req(req);
+    httpd_resp_set_status(req, "307 Temporary Redirect");
+    httpd_resp_set_hdr(req, "Location", "/resources.json");
+    return httpd_resp_send(req, NULL, 0);
+}
+
+static esp_err_t h_js(httpd_req_t *req)
+{
+    log_req(req);
+    httpd_resp_set_type(req, "application/javascript");
+    return httpd_resp_sendstr(req, "/* core */");
+}
+
+static esp_err_t h_phone(httpd_req_t *req)
+{
+    s_http++;
+    char *data = malloc(8200);
+    char *out = malloc(8200 + 128);
+    if (!data || !out) { free(data); free(out); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
+    size_t n = ble_srv_get_data(data, 8192);
+    const char *payload = (n > 0 && data[0] == '{') ? data : "null";
+    int len = snprintf(out, 8200 + 128, "{\"ble\":%d,\"count\":%u,\"age_ms\":%u,\"data\":%s}",
+                       ble_srv_connected() ? 1 : 0, (unsigned)ble_srv_count(), (unsigned)ble_srv_age_ms(), payload);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, out, len);
+    free(out); free(data);
+    return r;
+}
+
+static void web_start(void)
+{
+    httpd_config_t c = HTTPD_DEFAULT_CONFIG();
+    c.server_port = 8080;
+    c.ctrl_port = 32770;
+    c.max_uri_handlers = 12;
+    c.uri_match_fn = httpd_uri_match_wildcard;
+    c.lru_purge_enable = true;
+    httpd_handle_t srv;
+    if (httpd_start(&srv, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd 8080 nu porneste"); return; }
+    httpd_uri_t u[] = {
+        { .uri = "/",                  .method = HTTP_GET, .handler = h_index },
+        { .uri = "/index.html",        .method = HTTP_GET, .handler = h_index },
+        { .uri = "/resources.json",    .method = HTTP_GET, .handler = h_res },
+        { .uri = "/api/phone",         .method = HTTP_GET, .handler = h_phone },
+        { .uri = "/2/core.js",         .method = HTTP_GET, .handler = h_js },
+        { .uri = "/2/widgetengine/*",  .method = HTTP_GET, .handler = h_redirect_res },
+        { .uri = "/*",                 .method = HTTP_GET, .handler = h_index },   // orice altceva: logat + pagina
+    };
+    for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) httpd_register_uri_handler(srv, &u[i]);
+    ESP_LOGI(TAG, "web pe 192.168.0.2:8080");
+}
+
+// ---------------- API public ----------------
+void eem_start(void)
+{
+    static esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_ETH();
+    base.flags = ESP_NETIF_FLAG_AUTOUP;
+    base.ip_info = &s_ip;
+    base.get_ip_event = 0;
+    base.lost_ip_event = 0;
+    base.if_key = "EEM_DEF";
+    base.if_desc = "eem";
+    base.route_prio = 10;
+    esp_netif_config_t cfg = { .base = &base, .driver = NULL, .stack = ESP_NETIF_NETSTACK_DEFAULT_ETH };
+    s_netif = esp_netif_new(&cfg);
+    if (!s_netif) { ESP_LOGE(TAG, "esp_netif_new a esuat"); return; }
+    s_drv.base.post_attach = post_attach;
+    ESP_ERROR_CHECK(esp_netif_attach(s_netif, &s_drv));
+    uint8_t mac[6] = { 0x02, 0x24, 0x3a, 0x00, 0x00, 0x02 };
+    esp_netif_set_mac(s_netif, mac);
+    esp_netif_action_start(s_netif, 0, 0, 0);
+    esp_netif_action_connected(s_netif, 0, 0, 0);
+
+    tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
+    tusb_cfg.descriptor.device = &s_dev_desc;
+    tusb_cfg.descriptor.string = s_strings;
+    tusb_cfg.descriptor.string_count = sizeof s_strings / sizeof s_strings[0];
+    tusb_cfg.descriptor.full_speed_config = s_cfg_desc;
+    ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
+    web_start();
+    ESP_LOGI(TAG, "EEM pornit: 243a:0001, IP 192.168.0.2/30");
+}
+
+int eem_mounted(void) { return s_mounted && tud_mounted(); }
+
+void eem_stats(uint32_t *rx, uint32_t *tx, uint32_t *echo, uint32_t *http)
+{
+    if (rx) *rx = s_rx_frames;
+    if (tx) *tx = s_tx_frames;
+    if (echo) *echo = s_echo;
+    if (http) *http = s_http;
+}
+
+void eem_status_line(char *out, size_t n)
+{
+    snprintf(out, n, "EEM %s rx%u tx%u h%u", eem_mounted() ? "OK" : "wait",
+             (unsigned)s_rx_frames, (unsigned)s_tx_frames, (unsigned)s_http);
+}

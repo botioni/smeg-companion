@@ -1,0 +1,10 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+
+// Driver USB CDC-EEM (Ethernet peste USB) + netif lwIP 192.168.0.2/30 + HTTP :8080,
+// ca "cheia conectata" PSA (psakey: VID 243a PID 0001).
+void eem_start(void);
+int  eem_mounted(void);
+void eem_status_line(char *out, size_t n);
+void eem_stats(uint32_t *rx, uint32_t *tx, uint32_t *echo, uint32_t *http);

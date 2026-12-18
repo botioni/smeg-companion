@@ -29,6 +29,7 @@
 #include "ble_srv.h"
 #include "modlog.h"
 #include "unit_proxy.h"
+#include "eem.h"
 
 static const char *TAG = "smegmodem";
 
@@ -311,9 +312,15 @@ static void screen_task(void *arg)
         if (screen_on && lcd_ready) {
             lcd_clear(0x0000);
             lcd_text(2, 2, "SMEG USB3G", 0x07E0);
+#if SMEG_USB_EEM
+            snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "MOUNT" : "WAIT");
+            eem_status_line(l2, sizeof l2);
+            snprintf(l3, sizeof l3, "192.168.0.2:8080");
+#else
             snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "CDC OK" : "WAIT");
             snprintf(l2, sizeof l2, "AT:%d %s", at_count, last_at);
             snprintf(l3, sizeof l3, "PPP: %s", (ppp_state && ppp_srv_running()) ? "RUNNING" : (ppp_state ? "START.." : "OFF"));
+#endif
             snprintf(l4, sizeof l4, "%s %s", wifi_line, ip_line);
             ota_get_status(l5, sizeof l5);
             lcd_text(2, 12, l1, 0xFFFF);
@@ -321,7 +328,7 @@ static void screen_task(void *arg)
             lcd_text(2, 32, l3, 0xFFFF);
             lcd_text(2, 42, l4, 0x07FF);
             lcd_text(2, 53, l5, 0xFFE0);
-            lcd_text(2, 68, "v" SMEG_FW_VERSION_STR " usb modem", 0x8410);
+            lcd_text(2, 68, "v" SMEG_FW_VERSION_STR " psa key", 0x8410);
             lcd_flush();
         }
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -587,6 +594,13 @@ void app_main(void)
     ble_srv_init();
     unit_proxy_start();
 
+#if SMEG_USB_EEM
+    eem_start();
+    xTaskCreate(screen_task, "lcd", 3072, NULL, 5, NULL);
+    ota_mark_valid();
+    ESP_LOGI(TAG, "ready v" SMEG_FW_VERSION_STR " EEM (ota %d)", SMEG_FW_VERSION);
+    return;
+#endif
     cdc_q = xQueueCreate(8, sizeof(cdc_msg_t));
     s_cdc_cfg_desc[15] = 0x01;   // IAD bFunctionProtocol = AT
     s_cdc_cfg_desc[24] = 0x01;   // CDC Control interface bInterfaceProtocol = AT

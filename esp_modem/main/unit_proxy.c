@@ -11,7 +11,12 @@
 
 static const char *TAG = "unitproxy";
 #define PROXY_PORT 2323
+#include "fw_ver.h"
+#if SMEG_USB_EEM
+#define UNIT_IP    "192.168.0.1"
+#else
 #define UNIT_IP    "10.0.0.2"
+#endif
 #define UNIT_PORT  23
 
 static void proxy_conn_task(void *arg)

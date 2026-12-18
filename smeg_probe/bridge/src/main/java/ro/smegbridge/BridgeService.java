@@ -15,6 +15,7 @@ public class BridgeService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         startForeground(1, notif("Bridge pornit"));
+        try { Bt.prefs(this).edit().remove("ipjs_pan").remove("ipjs_txt").apply(); } catch (Exception ignored) { }
         PortalServer.start(this);
         EspAp.ensureSuggestion(getApplicationContext());
         EspBle.start(getApplicationContext());

@@ -105,7 +105,9 @@ final class UnitAddr {
         String r1 = Telnet.run(unit, 23, "f=fopen(\"/USER_DATA/internet_user/ip.js\",\"w\")", 3000);
         String r2 = Telnet.run(unit, 23, "fprintf(f,\"" + part + "\")", 3000);
         String r3 = Telnet.run(unit, 23, "fclose(f)", 3000);
-        if (r1.contains("ERR") || r2.contains("ERR") || r3.contains("ERR") || r1.contains("C interp")) return;
+        if (r1.contains("ERR") || r2.contains("ERR") || r3.contains("ERR")
+                || r1.contains("C interp") || r2.contains("C interp") || r3.contains("C interp"))
+            return;
         p.edit().putString("ipjs_pan", pan).putString("ipjs_txt", want).apply();
     }
 }

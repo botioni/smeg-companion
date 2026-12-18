@@ -177,6 +177,35 @@ final class PortalServer {
                 try { ack(Integer.parseInt(query.replace("id=", "").trim())); } catch (Exception ignored) { }
                 body = "{\"ok\":true}";
             } else if (path.equals("/api/ping")) body = "{\"bridge\":true}";
+            else if (path.startsWith("/api/esp/")) {
+                String sub = path.substring(8);
+                if (sub.equals("status") || sub.equals("logs") || sub.equals("scan") || sub.equals("phone")) {
+                    try {
+                        java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                                new java.net.URL(EspAp.base(ctx) + "/api/" + sub).openConnection();
+                        c.setConnectTimeout(3000);
+                        c.setReadTimeout(sub.equals("scan") ? 15000 : 6000);
+                        c.setUseCaches(false);
+                        int ec = c.getResponseCode();
+                        java.io.InputStream ein = ec >= 400 ? c.getErrorStream() : c.getInputStream();
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        if (ein != null) {
+                            byte[] bb = new byte[4096]; int n;
+                            while ((n = ein.read(bb)) > 0) bo.write(bb, 0, n);
+                            ein.close();
+                        }
+                        c.disconnect();
+                        body = new String(bo.toByteArray(), StandardCharsets.UTF_8);
+                        type = sub.equals("logs") ? "text/plain; charset=utf-8" : "application/json; charset=utf-8";
+                        if (ec >= 400) code = 502;
+                    } catch (Exception e) {
+                        code = 502;
+                        body = "{\"err\":\"" + esc(e.toString()) + "\"}";
+                    }
+                } else {
+                    code = 404; body = "not found";
+                }
+            }
             else if (path.equals("/api/sh")) {
                 boolean allow = true;
                 try { allow = Bt.prefs(ctx).getBoolean("allow_sh", true); } catch (Exception ignored) { }
@@ -200,6 +229,11 @@ final class PortalServer {
                 if (ip == null || ip.isEmpty()) {
                     ip = "10.165.237.104";
                     try { ip = Bt.prefs(ctx).getString("unit_ip", ip); } catch (Exception ignored) { }
+                    String w = EspAp.connectedSsid(ctx);
+                    if (w != null && w.equalsIgnoreCase(EspAp.ssid(ctx)) && !query.contains("port=")) {
+                        ip = EspAp.host(ctx);
+                        tport = 2323;
+                    }
                 }
                 body = Telnet.run(ip, tport, cmd, Math.max(300, Math.min(15000, ms)));
                 type = "text/plain; charset=utf-8";

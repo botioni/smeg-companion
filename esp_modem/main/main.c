@@ -28,6 +28,7 @@
 #include "wifi_cfg.h"
 #include "ble_srv.h"
 #include "modlog.h"
+#include "unit_proxy.h"
 
 static const char *TAG = "smegmodem";
 
@@ -576,6 +577,7 @@ void app_main(void)
     ota_init();
     wifi_start();
     ble_srv_init();
+    unit_proxy_start();
 
     cdc_q = xQueueCreate(8, sizeof(cdc_msg_t));
     const tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();

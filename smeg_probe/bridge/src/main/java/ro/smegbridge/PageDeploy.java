@@ -105,65 +105,68 @@ final class PageDeploy {
         return s;
     }
 
+    private static boolean onEspAp(Context c) {
+        try {
+            String w = EspAp.connectedSsid(c);
+            return w != null && w.equalsIgnoreCase(EspAp.ssid(c));
+        } catch (Exception e) { return false; }
+    }
+
+    private static String targetLabel(Context c) {
+        if (onEspAp(c) || unitIp(c).isEmpty()) return EspAp.host(c) + ":2323 (proxy ESP -> 10.0.0.2:23)";
+        return unitIp(c) + ":23 (PAN)";
+    }
+
+    private static String runUnit(Context c, String cmd, int ms) {
+        if (onEspAp(c) || unitIp(c).isEmpty())
+            return Telnet.run(EspAp.host(c), 2323, cmd, ms);
+        return Telnet.run(unitIp(c), 23, cmd, ms);
+    }
+
     static String checkUnit(Context c, StringBuilder log) {
-        String ip = ensureUnit(c);
-        if (ip == null) {
-            log.append("Nu am gasit unitatea. Conecteaza telefonul la unitate pe Bluetooth PAN (bt-pan).\n");
-            return log.toString();
-        }
-        log.append("Unitate: ").append(ip).append("\n");
-        log.append("--- version ---\n").append(shortOut(Telnet.run(ip, 23, "version", 2500))).append("\n");
+        log.append("Tinta: ").append(targetLabel(c)).append("\n");
+        log.append("--- version ---\n").append(shortOut(runUnit(c, "version", 2500))).append("\n");
         log.append("--- /USER_DATA/internet_user ---\n")
-           .append(shortOut(Telnet.run(ip, 23, "ll(\"/USER_DATA/internet_user\",1)", 4000))).append("\n");
+           .append(shortOut(runUnit(c, "ll(\"/USER_DATA/internet_user\",1)", 4000))).append("\n");
         return log.toString();
     }
 
     static String deployFromStick(Context c, StringBuilder log) {
-        String ip = ensureUnit(c);
-        if (ip == null) {
-            log.append("Nu am gasit unitatea (bt-pan / unit_ip).\n");
-            return log.toString();
-        }
-        log.append("Unitate: ").append(ip).append("\n");
-        String bd = Telnet.run(ip, 23, "ll(\"/bd0\",1)", 5000);
+        log.append("Tinta: ").append(targetLabel(c)).append("\n");
+        String bd = runUnit(c, "ll(\"/bd0\",1)", 5000);
         if (bd == null || !bd.toLowerCase().contains("our.html")) {
             log.append("Nu gasesc /bd0/our.html pe stick. Fa intai pasul 2 (Exporta pe stick) si pune stick-ul in unitate.\n");
             return log.toString();
         }
         log.append("Stick OK: /bd0/our.html prezent.\n");
-        log.append("mkdir: ").append(shortOut(Telnet.run(ip, 23, "mkdir(\"/USER_DATA/internet_user\")", 4000))).append("\n");
-        log.append("backup: ").append(shortOut(Telnet.run(ip, 23,
+        log.append("mkdir: ").append(shortOut(runUnit(c, "mkdir(\"/USER_DATA/internet_user\")", 4000))).append("\n");
+        log.append("backup: ").append(shortOut(runUnit(c,
                 "cp(\"/USER_DATA/internet_user/our.html\",\"/USER_DATA/internet_user/our.bak\")", 8000))).append("\n");
         log.append("copiez de pe stick in unitate...\n");
-        log.append("cp: ").append(shortOut(Telnet.run(ip, 23,
+        log.append("cp: ").append(shortOut(runUnit(c,
                 "cp(\"/bd0/our.html\",\"/USER_DATA/internet_user/our.html\")", 20000))).append("\n");
-        log.append("ll: ").append(shortOut(Telnet.run(ip, 23,
+        log.append("ll: ").append(shortOut(runUnit(c,
                 "ll(\"/USER_DATA/internet_user\",1)", 5000))).append("\n");
         String suf = String.valueOf(System.currentTimeMillis() % 100000);
         String setCmd = "taskSpawn(\"tUrl" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", \"/USER_DATA/internet_user/our.html\", 0)";
-        log.append("portal: ").append(shortOut(Telnet.run(ip, 23, setCmd, 4000))).append("\n");
+        log.append("portal: ").append(shortOut(runUnit(c, setCmd, 4000))).append("\n");
         String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
-        log.append("save db: ").append(shortOut(Telnet.run(ip, 23, saveCmd, 4000))).append("\n");
+        log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
         try { Thread.sleep(600); } catch (InterruptedException ignored) { }
         log.append("Gata. Redeschide Internet pe unitate (sau reboot).\n");
         return log.toString();
     }
 
     static String restoreOriginal(Context c, StringBuilder log) {
-        String ip = ensureUnit(c);
-        if (ip == null) {
-            log.append("Nu am gasit unitatea (bt-pan / unit_ip).\n");
-            return log.toString();
-        }
-        log.append("Unitate: ").append(ip).append("\n");
+        log.append("Tinta: ").append(targetLabel(c)).append("\n");
         log.append("restaurez our.html din backup (daca exista)...\n");
-        log.append("cp: ").append(shortOut(Telnet.run(ip, 23,
+        log.append("cp: ").append(shortOut(runUnit(c,
                 "cp(\"/USER_DATA/internet_user/our.bak\",\"/USER_DATA/internet_user/our.html\")", 8000))).append("\n");
         String suf = String.valueOf(System.currentTimeMillis() % 100000);
         String setCmd = "taskSpawn(\"tUrl" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", \"/SYSTEM/internet_default/portal/index.html\", 0)";
-        log.append("portal original: ").append(shortOut(Telnet.run(ip, 23, setCmd, 4000))).append("\n");
+        log.append("portal original: ").append(shortOut(runUnit(c, setCmd, 4000))).append("\n");
         String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
-        log.append("save db: ").append(shortOut(Telnet.run(ip, 23, saveCmd, 4000))).append("\n");
+        log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
         try { Thread.sleep(600); } catch (InterruptedException ignored) { }
         log.append("Portal revenit la originalul unitatii. Redeschide Internet pe unitate.\n");
         return log.toString();
@@ -172,6 +175,6 @@ final class PageDeploy {
     static String telnetCommand(Context c, String cmd) {
         String ip = ensureUnit(c);
         if (ip == null) return "Nu am gasit unitatea (bt-pan / unit_ip).";
-        return "$ " + cmd + "\n" + shortOut(Telnet.run(ip, 23, cmd, 5000));
+        return "$ " + cmd + "\n" + shortOut(runUnit(c, cmd, 5000));
     }
 }

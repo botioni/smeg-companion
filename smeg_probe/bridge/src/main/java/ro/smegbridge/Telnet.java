@@ -78,7 +78,9 @@ final class Telnet {
         Socket s = new Socket();
         try {
             boolean pan = false;
-            if (host != null && !host.startsWith("127.") && !host.equals("localhost"))
+            String panIp = UnitAddr.panIp();
+            if (host != null && !host.startsWith("127.") && !host.equals("localhost")
+                    && panIp != null && UnitAddr.sameNet(host, panIp))
                 pan = bindPan(s);
             s.connect(new InetSocketAddress(host, port), 3000);
             if (!pan) out.append("[fara legatura bt-pan, incerc pe ruta implicita]\n");
@@ -123,7 +125,9 @@ final class Telnet {
         Socket s = new Socket();
         java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
         try {
-            if (host != null && !host.startsWith("127.") && !host.equals("localhost")) bindPan(s);
+            String panIp = UnitAddr.panIp();
+            if (host != null && !host.startsWith("127.") && !host.equals("localhost")
+                    && panIp != null && UnitAddr.sameNet(host, panIp)) bindPan(s);
             s.connect(new InetSocketAddress(host, port), 3000);
             s.setSoTimeout(400);
             InputStream in = s.getInputStream();

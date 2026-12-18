@@ -178,7 +178,7 @@ final class PortalServer {
                 body = "{\"ok\":true}";
             } else if (path.equals("/api/ping")) body = "{\"bridge\":true}";
             else if (path.startsWith("/api/esp/")) {
-                String sub = path.substring(8);
+                String sub = path.substring(9);
                 if (sub.equals("status") || sub.equals("logs") || sub.equals("scan") || sub.equals("phone")) {
                     try {
                         java.net.HttpURLConnection c = (java.net.HttpURLConnection)

@@ -32,6 +32,14 @@
 
 static const char *TAG = "smegmodem";
 
+// Config descriptor standard CDC-ACM, dar cu bInterfaceProtocol = 1 (AT/V.250).
+// TinyUSB pune protocol 0, iar driverul usb2CdcAcm din SMEG se inregistreaza pe (class=2, sub=2, proto=1).
+static uint8_t s_cdc_cfg_desc[TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN] = {
+    TUD_CONFIG_DESCRIPTOR(1, 2, 0, TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN,
+                          TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 100),
+    TUD_CDC_DESCRIPTOR(0, 4, 0x81, 8, 0x02, 0x82, 64),
+};
+
 // ---------------- LCD ST7735 80x160 (landscape 160x80) ----------------
 #define LCD_HOST     SPI2_HOST
 #define LCD_MOSI     3
@@ -580,7 +588,10 @@ void app_main(void)
     unit_proxy_start();
 
     cdc_q = xQueueCreate(8, sizeof(cdc_msg_t));
-    const tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
+    s_cdc_cfg_desc[15] = 0x01;   // IAD bFunctionProtocol = AT
+    s_cdc_cfg_desc[24] = 0x01;   // CDC Control interface bInterfaceProtocol = AT
+    tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
+    tusb_cfg.descriptor.full_speed_config = s_cdc_cfg_desc;
     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
     tinyusb_config_cdcacm_t acm_cfg = {
         .cdc_port = TINYUSB_CDC_ACM_0,

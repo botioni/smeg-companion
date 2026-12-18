@@ -128,15 +128,14 @@ final class PageDeploy {
         log.append("Tinta: ").append(targetLabel(c)).append("\n");
         if (ip == null || ip.trim().isEmpty()) { log.append("IP gol - nu scriu.\n"); return log.toString(); }
         ip = ip.trim();
-        String txt = "var B2='http://" + ip + ":8080';";
-        String esc = txt.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%");
-        runUnit(c, "mkdir(\"/USER_DATA/internet_user\")", 3000);
-        log.append("fopen: ").append(shortOut(runUnit(c, "f=fopen(\"/USER_DATA/internet_user/ip.js\",\"w\")", 3000))).append("\n");
-        log.append("scriu: ").append(txt).append("\n");
-        log.append("fprintf: ").append(shortOut(runUnit(c, "fprintf(f,\"" + esc + "\")", 3000))).append("\n");
-        log.append("fclose: ").append(shortOut(runUnit(c, "fclose(f)", 3000))).append("\n");
-        log.append("ll: ").append(shortOut(runUnit(c, "ll(\"/USER_DATA/internet_user\",1)", 3500))).append("\n");
-        log.append("Gata: ip.js = http://").append(ip).append(":8080\n");
+        boolean esp = onEspAp(c) || unitIp(c).isEmpty();
+        String host = esp ? EspAp.host(c) : unitIp(c);
+        int port = esp ? 2323 : 23;
+        String js = IpJs.content(ip);
+        log.append("Scriu ip.js (").append(js.length()).append(" B) cu JSONP+IP...\n");
+        boolean ok = Telnet.writeSmallFile(host, port, "/USER_DATA/internet_user/ip.js", js);
+        log.append(ok ? "OK: ip.js scris.\n" : "EROARE la scrierea ip.js.\n");
+        log.append(shortOut(runUnit(c, "ll(\"/USER_DATA/internet_user\",1)", 3500))).append("\n");
         return log.toString();
     }
 

@@ -155,6 +155,23 @@ final class Telnet {
         return h.toString();
     }
 
+    /** Scrie un fișier mic pe unitate prin comenzile shell (fopen/fprintf/fclose), bucăți mici. */
+    static boolean writeSmallFile(String host, int port, String path, String content) {
+        String ep = path.replace("\\", "\\\\").replace("\"", "\\\"");
+        String r0 = run(host, port, "f=fopen(\"" + ep + "\",\"w\")", 3000);
+        if (r0 == null || r0.contains("ERR") || r0.contains("C interp") || r0.contains("value = 0 ")) return false;
+        int chunk = 100;
+        for (int off = 0; off < content.length(); off += chunk) {
+            String part = content.substring(off, Math.min(content.length(), off + chunk));
+            String esc = part.replace("\\", "\\\\").replace("\"", "\\\"")
+                    .replace("%", "%%").replace("\r", "").replace("\n", "\\n");
+            String rr = run(host, port, "fprintf(f,\"" + esc + "\")", 3000);
+            if (rr == null || rr.contains("ERR") || rr.contains("C interp")) return false;
+        }
+        String rc = run(host, port, "fclose(f)", 3000);
+        return rc != null && !rc.contains("ERR") && !rc.contains("C interp");
+    }
+
     private static String clean(String raw) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < raw.length(); i++) {

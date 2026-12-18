@@ -384,6 +384,13 @@ final class PortalServer {
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
             else { code = 404; body = "not found"; type = "text/plain; charset=utf-8"; }
 
+            String jcb = qp(query, "cb");
+            if (raw == null && jcb.matches("[A-Za-z0-9_$.]{1,80}")
+                    && method.equals("GET") && path.startsWith("/api/") && body != null) {
+                body = jcb + "(" + org.json.JSONObject.quote(body) + ");";
+                type = "application/javascript; charset=utf-8";
+                cache = "no-store";
+            }
             byte[] bytes = raw != null ? raw : body.getBytes(StandardCharsets.UTF_8);
             OutputStream out = sock.getOutputStream();
             String status = code == 200 ? "OK" : code == 204 ? "No Content" : "Not Found";

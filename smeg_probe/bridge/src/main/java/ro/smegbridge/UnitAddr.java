@@ -98,16 +98,11 @@ final class UnitAddr {
             unit = f;
         }
 
-        String want = "var B2='http://" + pan + ":8080';";
+        String want = IpJs.content(pan);
         if (pan.equals(p.getString("ipjs_pan", "")) && want.equals(p.getString("ipjs_txt", ""))) return;
 
-        String part = want.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%");
-        String r1 = Telnet.run(unit, 23, "f=fopen(\"/USER_DATA/internet_user/ip.js\",\"w\")", 3000);
-        String r2 = Telnet.run(unit, 23, "fprintf(f,\"" + part + "\")", 3000);
-        String r3 = Telnet.run(unit, 23, "fclose(f)", 3000);
-        if (r1.contains("ERR") || r2.contains("ERR") || r3.contains("ERR")
-                || r1.contains("C interp") || r2.contains("C interp") || r3.contains("C interp"))
-            return;
-        p.edit().putString("ipjs_pan", pan).putString("ipjs_txt", want).apply();
+        if (Telnet.writeSmallFile(unit, 23, "/USER_DATA/internet_user/ip.js", want)) {
+            p.edit().putString("ipjs_pan", pan).putString("ipjs_txt", want).apply();
+        }
     }
 }

@@ -582,6 +582,11 @@ public class MainActivity extends Activity {
     private Dialog espDlg;
     private TextView pageLog;
     private Dialog pageDlg;
+    private Dialog otaDlg;
+    private android.widget.ProgressBar otaBar;
+    private TextView otaPct, otaStep, otaLog;
+    private android.widget.Button otaCloseBtn;
+    private volatile boolean otaRunning = false;
     private static final int REQ_TREE = 79;
     private String pendingName, pendingContent;
 
@@ -836,33 +841,140 @@ public class MainActivity extends Activity {
         d.show();
     }
 
-    private void espOtaAction() {
-        espWithNet(net -> new Thread(() -> {
-            try {
-                espSay("Conectat. Verific versiunea ESP...");
-                String js = EspAp.get(net, espBase() + "/api/status", 5000);
-                int devFw = new org.json.JSONObject(js).optInt("fw", 0);
-                int assetFw = EspAp.assetFwVersion(this);
-                if (assetFw <= 0) { espSay("Lipseste manifest firmware in APK."); return; }
-                if (devFw >= assetFw) {
-                    espSay("Firmware ESP este deja la zi: v" + devFw + " (APK are v" + assetFw + ")");
-                    return;
-                }
-                byte[] fw = EspAp.assetBytes(this, "fw/smeg_modem.bin");
-                if (fw == null || fw.length < 1024) { espSay("Lipseste smeg_modem.bin din APK."); return; }
-                espSay("Trimit firmware v" + assetFw + " catre ESP (" + (fw.length / 1024) + " KB)...\n"
-                        + "Nu inchide aplicatia; dureaza cateva secunde.");
-                long t0 = System.currentTimeMillis();
-                String resp = EspAp.post(net, espBase() + "/api/ota", fw, "application/octet-stream");
-                long dt = System.currentTimeMillis() - t0;
-                espSay("OTA trimis in " + dt + " ms: " + resp + "\nESP-ul reporneste cu v" + assetFw + ".");
-                espRelease();
-            } catch (Exception e) {
-                espSay("Eroare OTA:\n" + e
-                        + (EspAp.vpnActive(MainActivity.this) ? "\n\nEsti conectat la WiFi-ul SMEG-MODEM? Daca nu: Deschide setarile WiFi si alege " + espSsid() + "." : "")
-                        + "\n\nVerifica sa fie dongle-ul pe v0.4+; pe v0.3 nu exista /api/ota.");
+    private void otaUi(int pct, String step, String logAdd, boolean fail) {
+        ui.post(() -> {
+            if (otaBar != null) {
+                if (pct >= 0) otaBar.setProgress(Math.min(100, pct));
+                otaBar.setProgressTintList(android.content.res.ColorStateList.valueOf(
+                        fail ? 0xFFFF6B6B : (pct >= 100 ? 0xFF37D67A : 0xFF38BDF8)));
             }
-        }).start());
+            if (otaPct != null) {
+                otaPct.setText(pct < 0 ? "--" : pct + "%");
+                otaPct.setTextColor(fail ? 0xFFFF8A8A : (pct >= 100 ? 0xFF37D67A : 0xFFE8F2FB));
+            }
+            if (step != null && otaStep != null) otaStep.setText(step);
+            if (logAdd != null && otaLog != null) {
+                CharSequence cur = otaLog.getText();
+                otaLog.setText((cur == null ? "" : cur.toString()) + logAdd + "\n");
+            }
+        });
+    }
+
+    private void otaFinish(boolean fail) {
+        otaRunning = false;
+        ui.post(() -> {
+            if (otaDlg != null) otaDlg.setCancelable(true);
+            if (otaCloseBtn != null) { otaCloseBtn.setEnabled(true); otaCloseBtn.setAlpha(1f); }
+        });
+    }
+
+    private void espOtaAction() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        otaStep = label("Pregatesc actualizarea...", 14, TEXT, true);
+        box.addView(otaStep, lp(0, 10));
+
+        otaBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        otaBar.setMax(100);
+        otaBar.setProgress(0);
+        otaBar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF38BDF8));
+        box.addView(otaBar, new LinearLayout.LayoutParams(-1, dp(12)));
+
+        otaPct = label("0%", 26, TEXT, true);
+        otaPct.setGravity(Gravity.CENTER);
+        box.addView(otaPct, lp(6, 8));
+
+        otaLog = label("", 11, TEXT, false);
+        otaLog.setTypeface(Typeface.MONOSPACE);
+        otaLog.setTextIsSelectable(true);
+        otaLog.setBackground(bg(0xFF050D16, 10));
+        otaLog.setPadding(dp(10), dp(8), dp(10), dp(8));
+        otaLog.setLineSpacing(0, 1.2f);
+        otaLog.setMinHeight(dp(110));
+        box.addView(otaLog, lp(0, 10));
+
+        otaCloseBtn = button("Inchide (dupa ce se termina)", false, () -> { if (otaDlg != null) otaDlg.dismiss(); });
+        otaCloseBtn.setEnabled(false);
+        otaCloseBtn.setAlpha(0.4f);
+        box.addView(otaCloseBtn, lp(0, 4));
+
+        otaDlg = darkDialog("Actualizare firmware ESP (OTA)", box);
+        otaDlg.setCancelable(false);
+        otaDlg.setOnDismissListener(d -> { otaReleaseRefs(); });
+        otaDlg.show();
+        otaRunning = true;
+
+        EspAction start = net -> new Thread(() -> runOtaUpload(net), "esp-ota-ui").start();
+        if (EspAp.vpnActive(this) || !EspAp.autoAp(this)) {
+            start.run(null);
+        } else if (espNet != null) {
+            start.run(espNet);
+        } else {
+            otaUi(1, "Ma conectez la " + espSsid() + "...", "Accepta dialogul Android de conectare la " + espSsid(), false);
+            espCb = EspAp.request(this, new EspAp.Cb() {
+                @Override public void ok(Network net) { espNet = net; start.run(net); }
+                @Override public void fail(String msg) { otaFail(msg + "\nDeschide setarile WiFi si alege " + espSsid() + " (parola " + espPass() + ")."); }
+            });
+        }
+    }
+
+    private void otaReleaseRefs() {
+        otaBar = null; otaPct = null; otaStep = null; otaLog = null; otaCloseBtn = null; otaDlg = null;
+    }
+
+    private void otaFail(String msg) {
+        otaUi(-1, "Eroare actualizare firmware", "Eroare: " + msg, true);
+        otaFinish(true);
+    }
+
+    private void runOtaUpload(Network net) {
+        try {
+            otaUi(3, "Verific versiunea ESP...", "Conectat. Citesc /api/status...", false);
+            String js = EspAp.get(net, espBase() + "/api/status", 5000);
+            int devFw = new org.json.JSONObject(js).optInt("fw", 0);
+            int assetFw = EspAp.assetFwVersion(this);
+            if (assetFw <= 0) { otaFail("Lipseste manifestul firmware din APK."); return; }
+            if (devFw >= assetFw) {
+                otaUi(100, "Firmware ESP este deja la zi: v" + devFw,
+                        "Nu e nevoie de update: ESP are v" + devFw + ", APK are v" + assetFw + ".", false);
+                otaFinish(false);
+                return;
+            }
+            byte[] fw = EspAp.assetBytes(this, "fw/smeg_modem.bin");
+            if (fw == null || fw.length < 1024) { otaFail("Lipseste smeg_modem.bin din APK."); return; }
+            int kb = fw.length / 1024;
+            otaUi(5, "Trimit firmware v" + assetFw + " catre ESP (" + kb + " KB)...",
+                    "ESP are v" + devFw + " -> actualizez la v" + assetFw + " (" + kb + " KB).", false);
+            final int[] lastPct = {-1};
+            final long[] lastUi = {0};
+            long t0 = System.currentTimeMillis();
+            String resp = EspAp.post(net, espBase() + "/api/ota", fw, "application/octet-stream", (sent, total) -> {
+                int pct = 5 + (int) ((long) sent * 90 / Math.max(1, total));
+                long now = System.currentTimeMillis();
+                if (pct != lastPct[0] && (pct >= 100 || now - lastUi[0] >= 120 || pct - lastPct[0] >= 2)) {
+                    lastPct[0] = pct;
+                    lastUi[0] = now;
+                    ui.post(() -> {
+                        if (otaBar != null) otaBar.setProgress(pct);
+                        if (otaPct != null) otaPct.setText(pct + "%");
+                        if (otaStep != null) otaStep.setText("Se scrie in ESP... " + (sent / 1024) + " / " + kb + " KB");
+                    });
+                }
+            });
+            long dt = System.currentTimeMillis() - t0;
+            otaUi(98, "Validez si repornesc ESP-ul...", "Raspuns ESP: " + resp, false);
+            otaUi(100, "Gata! ESP reporneste cu firmware v" + assetFw,
+                    "OTA trimis cu succes in " + dt + " ms (" + kb + " KB).\n"
+                    + "ESP-ul reporneste; dupa ~8-10s reconecteaza-te la " + espSsid() + " daca e nevoie.", false);
+            espRelease();
+            otaFinish(false);
+        } catch (Exception e) {
+            String extra = EspAp.vpnActive(this)
+                    ? "\nEsti conectat la WiFi-ul " + espSsid() + "? Daca nu: setarile WiFi -> " + espSsid() + "."
+                    : "";
+            otaFail(e + extra + "\n\nVerifica dongle-ul (v0.4+ are /api/ota) si WiFi-ul SMEG-MODEM.");
+        }
     }
 
     @Override protected void onDestroy() {

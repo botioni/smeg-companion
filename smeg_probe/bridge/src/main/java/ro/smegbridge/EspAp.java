@@ -26,6 +26,7 @@ final class EspAp {
     static final String BASE = "http://192.168.4.1";
 
     interface Cb { void ok(Network net); void fail(String msg); }
+    interface Progress { void onProgress(int sent, int total); }
 
     static String ssid(Context c) { return Bt.prefs(c).getString("esp_ap_ssid", SSID); }
     static String pass(Context c) {
@@ -201,21 +202,37 @@ final class EspAp {
         }
     }
 
-    private static String postBound(Network net, String url, byte[] body, String contentType) throws Exception {
+    private static void streamPost(HttpURLConnection c, byte[] body, String contentType, Progress pg) throws Exception {
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", contentType);
+        c.setFixedLengthStreamingMode(body.length);
+        OutputStream out = c.getOutputStream();
+        int sent = 0, lastPct = -1;
+        final int CHUNK = 4096;
+        for (int off = 0; off < body.length; off += CHUNK) {
+            int n = Math.min(CHUNK, body.length - off);
+            out.write(body, off, n);
+            out.flush();
+            sent += n;
+            int pct = body.length == 0 ? 100 : (int) ((long) sent * 100 / body.length);
+            if (pg != null && pct != lastPct) {
+                lastPct = pct;
+                pg.onProgress(sent, body.length);
+            }
+        }
+        out.close();
+        if (pg != null) pg.onProgress(body.length, body.length);
+    }
+
+    private static String postBound(Network net, String url, byte[] body, String contentType, Progress pg) throws Exception {
         synchronized (BIND_LOCK) {
             ConnectivityManager cm = appCtx == null ? null
                     : (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
             try {
                 if (cm != null) { try { cm.bindProcessToNetwork(net); } catch (Exception ignored) { } }
                 HttpURLConnection c = openPlain(url, 90000);
-                c.setRequestMethod("POST");
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", contentType);
-                c.setFixedLengthStreamingMode(body.length);
-                OutputStream out = c.getOutputStream();
-                out.write(body);
-                out.flush();
-                out.close();
+                streamPost(c, body, contentType, pg);
                 try { return new String(readAll(c), "UTF-8"); }
                 finally { c.disconnect(); }
             } finally {
@@ -231,16 +248,9 @@ final class EspAp {
         finally { c.disconnect(); }
     }
 
-    private static String postPlain(String url, byte[] body, String contentType) throws Exception {
+    private static String postPlain(String url, byte[] body, String contentType, Progress pg) throws Exception {
         HttpURLConnection c = openPlain(url, 90000);
-        c.setRequestMethod("POST");
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", contentType);
-        c.setFixedLengthStreamingMode(body.length);
-        OutputStream out = c.getOutputStream();
-        out.write(body);
-        out.flush();
-        out.close();
+        streamPost(c, body, contentType, pg);
         try { return new String(readAll(c), "UTF-8"); }
         finally { c.disconnect(); }
     }
@@ -264,25 +274,22 @@ final class EspAp {
     }
 
     static String post(Network net, String url, byte[] body, String contentType) throws Exception {
+        return post(net, url, body, contentType, null);
+    }
+
+    static String post(Network net, String url, byte[] body, String contentType, Progress pg) throws Exception {
         if (net == null || vpnActive(appCtx)) {
-            return postPlain(url, body, contentType);
+            return postPlain(url, body, contentType, pg);
         }
         try {
             HttpURLConnection c = open(net, url, 90000);
-            c.setRequestMethod("POST");
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", contentType);
-            c.setFixedLengthStreamingMode(body.length);
-            OutputStream out = c.getOutputStream();
-            out.write(body);
-            out.flush();
-            out.close();
+            streamPost(c, body, contentType, pg);
             try { return new String(readAll(c), "UTF-8"); }
             finally { c.disconnect(); }
         } catch (Exception e) {
             if (!isBindError(e)) throw e;
-            try { return postBound(net, url, body, contentType); }
-            catch (Exception e2) { return postPlain(url, body, contentType); }
+            try { return postBound(net, url, body, contentType, pg); }
+            catch (Exception e2) { return postPlain(url, body, contentType, pg); }
         }
     }
 

@@ -42,25 +42,19 @@
   <div class="hero">
     <div class="logo">SMEG+ Companion</div>
     <div class="sub">Setări, diagnoză și pagină proprie pe ecranul mașinii</div>
-    <div class="ver">Companion 11.28-full · versionCode 250</div>
+    <div class="ver" id="ver">...</div>
   </div>
 
-  <a class="btn" href="SmegProbe-11.28-full.apk" download>⬇ Descarcă SMEG+ Companion 11.28</a>
-  <a class="btn btn2" href="SmegBridge-10.66.apk" download>⬇ Descarcă SMEG Bridge 10.66 (API)</a>
+  <a class="btn" id="bc" href="SmegProbe-latest.apk" download>⬇ Descarcă SMEG+ Companion</a>
+  <a class="btn btn2" id="bb" href="SmegBridge-latest.apk" download>⬇ Descarcă SMEG Bridge (API)</a>
   <div class="hint">
     Companion = codare, setări și pagina pe unitate. Bridge = API pentru notificări/locație, pornește la Bluetooth.<br>
-    Dacă linkul pare vechi, adaugă <code>?v=213</code>.
+    Pagina arată mereu ultima versiune (se actualizează la fiecare release).
   </div>
 
   <h2>Aplicații</h2>
-  <div class="row"><span><b>SMEG+ Companion</b> 11.28-full<br><small>Stil pagină Clasic/Unit, layout Normal/Lat, internet PAN prioritar (Avansat), setări, codare, pagină pe stick/USB</small></span><a href="SmegProbe-11.28-full.apk" download>Descarcă</a></div>
-  <div class="row"><span><b>SMEG Bridge</b> 10.66<br><small>API: notificări, baterie, semnal, locație din Maps; servește și pagina Unit</small></span><a href="SmegBridge-10.66.apk" download>Descarcă</a></div>
-
-  <h2>Versiuni vechi</h2>
-  <div class="row"><span><b>Companion 11.27-full</b></span><a href="SmegProbe-11.27-full.apk" download>Descarcă</a></div>
-  <div class="row"><span><b>Bridge 10.37</b></span><a href="SmegBridge-10.37.apk" download>Descarcă</a></div>
-  <div class="row"><span><b>Companion 11.26-full</b></span><a href="SmegProbe-11.26-full.apk" download>Descarcă</a></div>
-  <div class="row"><span><b>Bridge 10.36</b></span><a href="SmegBridge-10.36.apk" download>Descarcă</a></div>
+  <div class="row"><span><b>SMEG+ Companion</b> <span id="vc">-</span><br><small>Stil pagină Clasic/Unit, layout Normal/Lat, internet PAN prioritar (Avansat), setări, codare, pagină pe stick/USB</small></span><a href="SmegProbe-latest.apk" download>Descarcă</a></div>
+  <div class="row"><span><b>SMEG Bridge</b> <span id="vb">-</span><br><small>API: notificări, baterie, semnal, locație din Maps; servește și pagina Unit</small></span><a href="SmegBridge-latest.apk" download>Descarcă</a></div>
 
   <h2>Preview & documentație</h2>
   <div class="grid">
@@ -70,7 +64,8 @@
     <a class="card" href="analysis_out/SMEG_coding.txt"><b>Textele DiagBox</b><span>Manualul oficial extras</span></a>
   </div>
 
-  <footer>Server local · C:\Users\user\smeg · port 8010</footer>
+  <footer>GitHub Pages · <span id="upd"></span></footer>
+<script>(function(){var x=new XMLHttpRequest();x.open("GET","latest.json?t="+(new Date()).getTime(),true);x.onreadystatechange=function(){if(x.readyState!=4||x.status!=200)return;var o;try{o=JSON.parse(x.responseText);}catch(e){return;}function t(i,v){var e=document.getElementById(i);if(e)e.textContent=v;}t("vc",o.companion);t("vb",o.bridge);t("ver","Companion "+o.companion+" · Bridge "+o.bridge);t("upd","actualizat "+o.updated);};x.send(null);})();</script>
 </div>
 </body>
 </html>

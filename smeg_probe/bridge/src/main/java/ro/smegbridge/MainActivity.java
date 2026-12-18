@@ -162,7 +162,8 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
             catch (Exception ignored) { }
         }), lp(6, 4));
-        root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 16));
+        root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
+        root.addView(button("Pagina unitate: schimbare / revenire (telnet + stick)", true, this::showPageDialog), lp(6, 16));
 
         // location card
         LinearLayout loc = new LinearLayout(this);
@@ -579,6 +580,10 @@ public class MainActivity extends Activity {
     private android.net.ConnectivityManager.NetworkCallback espCb;
     private TextView espStatus;
     private Dialog espDlg;
+    private TextView pageLog;
+    private Dialog pageDlg;
+    private static final int REQ_TREE = 79;
+    private String pendingName, pendingContent;
 
     private void espSay(String s) {
         ui.post(() -> { if (espStatus != null) espStatus.setText(s); });
@@ -907,6 +912,236 @@ public class MainActivity extends Activity {
             toast("Permisiuni acordate");
             refresh();
         }
+    }
+
+    // ---------------- Pagina unitate (telnet + stick) ----------------
+    private void pageLogClear(String init) {
+        ui.post(() -> { if (pageLog != null) pageLog.setText(init); });
+    }
+
+    private void pageLogAppend(String txt) {
+        ui.post(() -> { if (pageLog != null) pageLog.setText(txt); });
+    }
+
+    private void showPageDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        String ip = PageDeploy.unitIp(this);
+        String note = "Pagina unitate: telnet (port 23) + stick USB (/bd0/our.html).\n"
+                + "Unitate: " + (ip == null || ip.isEmpty() ? "(necunoscuta - pasul 1)" : ip)
+                + "  |  IP pagina: " + PageDeploy.pageIp(this) + "\n"
+                + "Ordine: 1 Cauta unitatea -> 2 Exporta our.html pe stick -> 3 Instaleaza de pe stick "
+                + "(face backup automat) -> 4 Revino la original.\n";
+        pageLog = label(note, 11, TEXT, false);
+        pageLog.setTypeface(Typeface.MONOSPACE);
+        pageLog.setLineSpacing(0, 1.2f);
+        pageLog.setBackground(bg(0xFF050D16, 10));
+        pageLog.setPadding(dp(10), dp(10), dp(10), dp(10));
+        pageLog.setTextIsSelectable(true);
+        pageLog.setMinHeight(dp(190));
+        box.addView(pageLog, lp(0, 10));
+
+        box.addView(button("1. Cauta unitatea (telnet)", false, () -> {
+            pageLogClear("Caut unitatea in reteaua PAN...\n");
+            new Thread(() -> {
+                StringBuilder lg = new StringBuilder();
+                try { PageDeploy.checkUnit(getApplicationContext(), lg); }
+                catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
+                pageLogAppend(lg.toString());
+            }, "page-check").start();
+        }), lp(0, 8));
+
+        box.addView(button("2. Exporta pagina pe stick USB (our.html)", false, () -> {
+            String ip2 = PageDeploy.pageIp(this);
+            String html = PageDeploy.localPage(this, ip2);
+            if (html == null || html.length() < 1000) { toast("Pagina goala - nu scriu."); return; }
+            exportToStick("our.html", html);
+            pageLogClear(pageLog.getText() + "\nAlege stick-ul USB in fereastra care se deschide...\n"
+                    + "IP in pagina: " + ip2 + "\nMarime: " + html.length() + " B\n");
+            toast("Alege stick-ul USB");
+        }), lp(0, 8));
+
+        android.widget.Button styleBtn = button(PageDeploy.styleLabel(this), false, () -> { });
+        styleBtn.setOnClickListener(v -> {
+            PageDeploy.toggleStyle(this);
+            styleBtn.setText(PageDeploy.styleLabel(this));
+            toast("Stil schimbat - exporta din nou pe stick.");
+        });
+        box.addView(styleBtn, lp(0, 8));
+        android.widget.Button wideBtn = button(PageDeploy.wideLabel(this), false, () -> { });
+        wideBtn.setOnClickListener(v -> {
+            PageDeploy.toggleWide(this);
+            wideBtn.setText(PageDeploy.wideLabel(this));
+            toast("Layout schimbat - exporta din nou pe stick.");
+        });
+        box.addView(wideBtn, lp(0, 8));
+
+        box.addView(button("3. Instaleaza de pe stick in unitate (cu backup)", true, () -> {
+            pageLogClear("Instalez pagina de pe stick (/bd0/our.html) in unitate...\n");
+            new Thread(() -> {
+                StringBuilder lg = new StringBuilder();
+                try {
+                    lg.append("Instalez pagina de pe stick (/bd0/our.html) in unitate...\n");
+                    PageDeploy.deployFromStick(getApplicationContext(), lg);
+                } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
+                pageLogAppend(lg.toString());
+            }, "page-deploy").start();
+        }), lp(0, 8));
+
+        box.addView(button("4. Revino la pagina originala (portal default)", false, () -> {
+            pageLogClear("Revine la portalul original al unitatii...\n");
+            new Thread(() -> {
+                StringBuilder lg = new StringBuilder();
+                try {
+                    lg.append("Revine la portalul original al unitatii...\n");
+                    PageDeploy.restoreOriginal(getApplicationContext(), lg);
+                } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
+                pageLogAppend(lg.toString());
+            }, "page-restore").start();
+        }), lp(0, 8));
+
+        box.addView(button("Consola telnet (comanda pe unitate)", false, this::pageTelnetDialog), lp(0, 8));
+        box.addView(label("Nota: scrierea se face prin copiere pe unitate din stick (/bd0/our.html) - "
+                + "nu prin telnet bucata cu bucata, ca sa nu se blocheze unitatea. "
+                + "Bridge are si /api/sh?cmd=... pentru telnet prin HTTP.", 11, MUTED, false), lp(0, 8));
+        box.addView(button("Inchide", false, () -> { if (pageDlg != null) pageDlg.dismiss(); }), lp(0, 4));
+
+        pageDlg = darkDialog("Pagina unitate", box);
+        pageDlg.show();
+    }
+
+    private void pageTelnetDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(label("Comanda vxWorks (telnet 23)", 11, MUTED, false));
+        EditText e = input("ex: ll(\"/USER_DATA/internet_user\",1)");
+        box.addView(e, lp(0, 10));
+        Dialog[] holder = new Dialog[1];
+        box.addView(button("Trimite", true, () -> {
+            String cmd = e.getText().toString().trim();
+            if (holder[0] != null) holder[0].dismiss();
+            if (cmd.isEmpty()) return;
+            pageLogClear("$ " + cmd + "\n...");
+            new Thread(() -> {
+                String r;
+                try { r = PageDeploy.telnetCommand(getApplicationContext(), cmd); }
+                catch (Exception ex) { r = "Eroare: " + ex; }
+                pageLogAppend(r);
+            }, "page-cmd").start();
+        }), lp(0, 8));
+        box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
+        Dialog d = darkDialog("Consola telnet", box);
+        holder[0] = d;
+        d.show();
+    }
+
+    void exportToStick(String name, String content) {
+        if (content == null || content.length() < 1000) {
+            toast("Pagina e goala (" + (content == null ? 0 : content.length()) + " B) - nu scriu pe stick.");
+            return;
+        }
+        pendingName = name;
+        pendingContent = content;
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, REQ_TREE);
+        } catch (Exception e) {
+            toast("Nu pot deschide selectorul USB: " + e);
+        }
+    }
+
+    private java.util.List<android.net.Uri> findChildrenLike(android.net.Uri tree, String treeId, String prefix) {
+        java.util.List<android.net.Uri> out = new java.util.ArrayList<>();
+        try {
+            android.net.Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId);
+            try (android.database.Cursor c = getContentResolver().query(children,
+                    new String[]{android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                if (c != null) while (c.moveToNext()) {
+                    String n = c.getString(1);
+                    if (n != null && n.toLowerCase(java.util.Locale.US).startsWith(prefix)
+                            && n.toLowerCase(java.util.Locale.US).contains("html"))
+                        out.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)));
+                }
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private android.net.Uri findChild(android.net.Uri tree, String treeId, String name) {
+        try {
+            android.net.Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId);
+            try (android.database.Cursor c = getContentResolver().query(children,
+                    new String[]{android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                if (c != null) while (c.moveToNext()) {
+                    String n = c.getString(1);
+                    if (name.equals(n))
+                        return android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0));
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_TREE || res != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri tree = data.getData();
+        if (!android.provider.DocumentsContract.isTreeUri(tree)) {
+            toast("Alege folderul radacina al stick-ului (nu un fisier).");
+            return;
+        }
+        try {
+            int fl = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            getContentResolver().takePersistableUriPermission(tree, fl);
+        } catch (Exception ignored) { }
+        final String name = pendingName;
+        final String content = pendingContent;
+        if (name == null || content == null) return;
+        new Thread(() -> {
+            try {
+                String treeId = android.provider.DocumentsContract.getTreeDocumentId(tree);
+                android.net.Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, treeId);
+                for (android.net.Uri old : findChildrenLike(tree, treeId, "our")) {
+                    try { android.provider.DocumentsContract.deleteDocument(getContentResolver(), old); }
+                    catch (Exception ignored) { }
+                }
+                android.net.Uri doc;
+                try {
+                    doc = android.provider.DocumentsContract.createDocument(
+                            getContentResolver(), parent, "text/html", name);
+                } catch (Exception e) {
+                    android.net.Uri again = findChild(tree, treeId, name);
+                    if (again == null) throw e;
+                    doc = again;
+                }
+                if (doc == null) throw new Exception("createDocument a returnat null");
+                java.io.OutputStream os = getContentResolver().openOutputStream(doc, "w");
+                if (os == null) throw new Exception("openOutputStream a returnat null");
+                os.write(content.getBytes("UTF-8"));
+                os.flush();
+                os.close();
+                long size = -1;
+                try (android.database.Cursor c = getContentResolver().query(doc,
+                        new String[]{android.provider.DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) size = c.getLong(0);
+                } catch (Exception ignored) { }
+                final long sz = size;
+                String old = pageLog == null ? "" : pageLog.getText().toString();
+                pageLogAppend(old + "\nScris pe stick: " + name + " (" + sz + " B)\n"
+                        + "Scoate stick-ul din telefon si baga-l in unitate, apoi pasul 3.\n");
+                ui.post(() -> toast("Scris pe stick: " + name));
+            } catch (Exception e) {
+                String old = pageLog == null ? "" : pageLog.getText().toString();
+                pageLogAppend(old + "\nEroare scriere stick: " + e + "\n");
+                ui.post(() -> toast("Eroare stick: " + e));
+            }
+        }, "page-stick").start();
     }
 
     private void refresh() {

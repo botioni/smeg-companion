@@ -123,6 +123,23 @@ final class PageDeploy {
         return Telnet.run(unitIp(c), 23, cmd, ms);
     }
 
+    /** Scrie ip.js in unitate: var B2='http://<ip>:8080'; (pagina il incarca la final). */
+    static String writeIpJs(Context c, String ip, StringBuilder log) {
+        log.append("Tinta: ").append(targetLabel(c)).append("\n");
+        if (ip == null || ip.trim().isEmpty()) { log.append("IP gol - nu scriu.\n"); return log.toString(); }
+        ip = ip.trim();
+        String txt = "var B2='http://" + ip + ":8080';";
+        String esc = txt.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%");
+        runUnit(c, "mkdir(\"/USER_DATA/internet_user\")", 3000);
+        log.append("fopen: ").append(shortOut(runUnit(c, "f=fopen(\"/USER_DATA/internet_user/ip.js\",\"w\")", 3000))).append("\n");
+        log.append("scriu: ").append(txt).append("\n");
+        log.append("fprintf: ").append(shortOut(runUnit(c, "fprintf(f,\"" + esc + "\")", 3000))).append("\n");
+        log.append("fclose: ").append(shortOut(runUnit(c, "fclose(f)", 3000))).append("\n");
+        log.append("ll: ").append(shortOut(runUnit(c, "ll(\"/USER_DATA/internet_user\",1)", 3500))).append("\n");
+        log.append("Gata: ip.js = http://").append(ip).append(":8080\n");
+        return log.toString();
+    }
+
     static String checkUnit(Context c, StringBuilder log) {
         log.append("Tinta: ").append(targetLabel(c)).append("\n");
         log.append("--- version ---\n").append(shortOut(runUnit(c, "version", 2500))).append("\n");

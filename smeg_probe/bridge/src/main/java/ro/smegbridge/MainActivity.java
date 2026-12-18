@@ -1044,7 +1044,8 @@ public class MainActivity extends Activity {
                 + "Unitate: " + (ip == null || ip.isEmpty() ? "(necunoscuta - pasul 1)" : ip)
                 + "  |  IP pagina: " + PageDeploy.pageIp(this) + "\n"
                 + "Ordine: 1 Cauta unitatea -> 2 Exporta our.html pe stick -> 3 Instaleaza de pe stick "
-                + "(face backup automat) -> 4 Revino la original.\n";
+                + "(face backup automat) -> 4 Revino la original.\n"
+                + "IP-ul telefonului ajunge in pagina prin /USER_DATA/internet_user/ip.js (butonul Trimite IP).\n";
         pageLog = label(note, 11, TEXT, false);
         pageLog.setTypeface(Typeface.MONOSPACE);
         pageLog.setLineSpacing(0, 1.2f);
@@ -1089,6 +1090,20 @@ public class MainActivity extends Activity {
         });
         box.addView(wideBtn, lp(0, 8));
 
+        box.addView(button("Seteaza IP pagina (telefon vazut de unitate)", false, this::pageIpDialog), lp(0, 8));
+        box.addView(button("Trimite IP in pagina unitatii (scrie ip.js)", false, () -> {
+            String pip = PageDeploy.pageIp(this);
+            pageLogClear("Scriu ip.js in unitate cu http://" + pip + ":8080 ...\n");
+            new Thread(() -> {
+                StringBuilder lg = new StringBuilder();
+                try {
+                    lg.append("Scriu ip.js in unitate cu http://").append(pip).append(":8080 ...\n");
+                    PageDeploy.writeIpJs(getApplicationContext(), pip, lg);
+                } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
+                pageLogAppend(lg.toString());
+            }, "page-ipjs").start();
+        }), lp(0, 8));
+
         box.addView(button("3. Instaleaza de pe stick in unitate (cu backup)", true, () -> {
             pageLogClear("Instalez pagina de pe stick (/bd0/our.html) in unitate...\n");
             new Thread(() -> {
@@ -1121,6 +1136,33 @@ public class MainActivity extends Activity {
 
         pageDlg = darkDialog("Pagina unitate", box);
         pageDlg.show();
+    }
+
+    private void pageIpDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(label("IP telefon pentru pagina (var B2='http://<ip>:8080')", 11, MUTED, false));
+        EditText e = input("ex: 10.98.49.9 sau 192.168.4.2");
+        e.setText(PageDeploy.pageIp(this));
+        box.addView(e, lp(0, 8));
+        box.addView(label("Unitatea trebuie sa poata ajunge la acest IP (ex. IP-ul telefonului pe PAN 10.98.49.x, "
+                + "sau IP-ul telefonului pe AP-ul ESP 192.168.4.x). Gol = automat (PAN/local).", 11, MUTED, false), lp(0, 10));
+        Dialog[] holder = new Dialog[1];
+        box.addView(button("Salveaza", true, () -> {
+            String ip = e.getText().toString().trim();
+            Bt.prefs(this).edit().putString("page_ip", ip).apply();
+            String cur = PageDeploy.pageIp(this);
+            toast("IP pagina: " + cur);
+            if (pageLog != null) {
+                String old = pageLog.getText().toString();
+                pageLog.setText(old + "\nIP pagina setat: " + cur + "\n");
+            }
+            if (holder[0] != null) holder[0].dismiss();
+        }), lp(0, 8));
+        box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
+        Dialog d = darkDialog("IP pagina unitate", box);
+        holder[0] = d;
+        d.show();
     }
 
     private void pageTelnetDialog() {

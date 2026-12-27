@@ -1,6 +1,7 @@
 // CDC-EEM device (TinyUSB class driver custom) + netif lwIP + server HTTP pentru unitatea SMEG+.
 // Referinta: psakey (gadget Linux eem 243a:0001, cheie 192.168.0.2/30, web pe :8080).
 #include <string.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "freertos/FreeRTOS.h"
@@ -76,7 +77,8 @@ static volatile bool s_zlp_pending;
 static volatile uint8_t s_inflight;      // 0 nimic, 1 slot, 2 ZLP
 static uint8_t s_rx_buf[EEM_BUF] TU_ATTR_ALIGNED(4);
 
-typedef struct { uint16_t len; uint8_t d[EEM_BUF]; } slot_t;
+typedef struct { uint8_t d[EEM_BUF]; uint16_t len; } TU_ATTR_ALIGNED(4) slot_t;   // d trebuie multiplu de 4 (DMA)
+_Static_assert(sizeof(slot_t) % 4 == 0 && offsetof(slot_t, d) == 0, "slot nealiniat");
 static slot_t s_slot[TX_SLOTS] TU_ATTR_ALIGNED(4);
 static volatile uint8_t s_head, s_tail;     // head = scriere, tail = in curs de trimitere
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -114,6 +116,7 @@ static bool slot_push(const uint8_t *hdr_and_payload, uint16_t len)
     if ((uint8_t)(s_head - s_tail) < TX_SLOTS) {
         slot_t *s = &s_slot[s_head % TX_SLOTS];
         memcpy(s->d, hdr_and_payload, len);
+        if ((len % 64) == 0) { s->d[len] = 0; s->d[len + 1] = 0; len += 2; }
         s->len = len;
         s_head++;
         ok = true;
@@ -168,10 +171,11 @@ static void rx_parse(const uint8_t *b, size_t n)
         i += 2;
         if (h == 0) continue;
         if (h & 0x8000) {                               // comanda EEM
-            unsigned cmd = (h >> 11) & 7, param = h & 0x3FF;
+            unsigned cmd = (h >> 11) & 7, param = h & 0x7FF;
             if (cmd == 0) {                             // Echo -> EchoResponse cu acelasi payload
                 s_echo++;
                 if (i + param > n) break;
+                if (param > 1024) { i += param; continue; }   // nu incape in tmp
                 uint8_t tmp[2 + 1024];
                 uint16_t rh = 0x8000 | (1 << 11) | param;
                 tmp[0] = rh & 0xFF; tmp[1] = rh >> 8;
@@ -324,9 +328,7 @@ static bool d_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
         usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false);
     } else if (ep == s_ep_in && ep) {
         if (s_inflight == 1 && s_tail != s_head) {
-            uint16_t l = s_slot[s_tail % TX_SLOTS].len;
             s_tail++;
-            if (l && (l % 64) == 0) s_zlp_pending = true;
         }
         s_inflight = 0;
         s_tx_busy = false;
@@ -370,15 +372,9 @@ static const esp_netif_ip_info_t s_ip = {
 };
 
 // ---------------- HTTP :8080 ----------------
-static const char PAGE[] =
-    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>SMEG ESP</title>"
-    "<style>body{margin:46px 0 0 0;background:#000;color:#fff;font-size:22px}"
-    "h1{text-align:center;font-size:26px}#d{padding:10px 20px}</style></head><body>"
-    "<h1>SMEG ESP v" SMEG_FW_VERSION_STR " - EEM OK</h1><div id=\"d\">...</div>"
-    "<script>function g(){var x=new XMLHttpRequest();x.open('GET','/api/phone?t='+(new Date()).getTime(),true);"
-    "x.onreadystatechange=function(){if(x.readyState!=4)return;var t=x.status==200?x.responseText:'eroare '+x.status;"
-    "var e=document.getElementById('d');t=t.length>600?t.substring(0,600):t;if('textContent' in e)e.textContent=t;else e.innerText=t;};x.send(null);}"
-    "g();setInterval(g,3000);</script></body></html>";
+// pagina noastra (make_page.py o genereaza din unit.html)
+extern const char PAGE[] asm("_binary_our_html_start");
+extern const char PAGE_END[] asm("_binary_our_html_end");
 
 static void log_req(httpd_req_t *req)
 {
@@ -388,12 +384,18 @@ static void log_req(httpd_req_t *req)
     ESP_LOGI(TAG, "HTTP %s host=%s", req->uri, host);
 }
 
+// ca psakey.conf: pagina originala (fisier local) cere de la pms-onboard.mpsa.com, deci are nevoie de CORS
+static void cors(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+}
 static esp_err_t h_index(httpd_req_t *req)
 {
     log_req(req);
+    cors(req);
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, PAGE, sizeof PAGE - 1);
+    return httpd_resp_send(req, PAGE, PAGE_END - PAGE - 1);
 }
 
 // adrese necunoscute: doar notate in log, fara pagina intreaga (unitatea are memorie putina)
@@ -407,6 +409,7 @@ static esp_err_t h_404(httpd_req_t *req)
 static esp_err_t h_res(httpd_req_t *req)
 {
     log_req(req);
+    cors(req);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"href\":[],\"main\":\"/index.html\"}");
 }
@@ -414,6 +417,7 @@ static esp_err_t h_res(httpd_req_t *req)
 static esp_err_t h_redirect_res(httpd_req_t *req)
 {
     log_req(req);
+    cors(req);
     httpd_resp_set_status(req, "307 Temporary Redirect");
     httpd_resp_set_hdr(req, "Location", "/resources.json");
     return httpd_resp_send(req, NULL, 0);
@@ -422,6 +426,7 @@ static esp_err_t h_redirect_res(httpd_req_t *req)
 static esp_err_t h_js(httpd_req_t *req)
 {
     log_req(req);
+    cors(req);
     httpd_resp_set_type(req, "application/javascript");
     return httpd_resp_sendstr(req, "/* core */");
 }

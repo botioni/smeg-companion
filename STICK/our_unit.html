@@ -82,8 +82,6 @@ body{background:#02050c}
 <script type="text/javascript">
 window.onerror=function(m,u,l){try{if(window.report)report('js err: '+m+' @'+l);}catch(z){}return true;};
 var B='http://192.168.0.2:8080';
-var BC=['http://10.114.207.176:8080','http://10.165.237.41:8080'],BCI=0;
-function nextB(){BCI=(BCI+1)%BC.length;B=BC[BCI];try{fails=0;nextTry=0;}catch(e){}}
 var PB=21;var WIDE=0;var TOPP=62;var LEFTP=56;
 try{var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);}catch(e){}
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm){var qu=decodeURIComponent(qm[1]);if(/^http:\/\/(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|127\.0\.0\.1|localhost)(:\d+)?$/.test(qu))B=qu;}}catch(e){}
@@ -356,7 +354,6 @@ setTimeout(function(){if(!gotApi)setOff(true);},6000);
 var tk=0;
 setInterval(function(){
   tk++;
-  if(!gotApi&&BC.length>1&&tk>8&&tk%10===0){nextB();try{nextTry=0;}catch(e){}}
   carFast();
   if(tk%15===0)carSlow();
   if(tk%15===0)nt();

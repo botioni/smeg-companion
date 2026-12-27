@@ -51,17 +51,25 @@ static const char *s_strings[] = { s_lang, "Aperture Science", "PSAKey", "CAFEDE
 
 #define EP_EEM_OUT 0x01
 #define EP_EEM_IN  0x81
-#define CFG_LEN (9 + 9 + 7 + 7)
+#define EP_MSC_OUT 0x02
+#define EP_MSC_IN  0x82
+#define CFG_LEN (9 + (9 + 7 + 7) + (9 + 7 + 7))
 static const uint8_t s_cfg_desc[CFG_LEN] = {
-    TUD_CONFIG_DESCRIPTOR(1, 1, 0, CFG_LEN, 0x80, 500),
+    TUD_CONFIG_DESCRIPTOR(1, 2, 0, CFG_LEN, 0x80, 500),
+    // interfata 0: stick fara mediu, ca la cheia psakey (clasa 8, SCSI, bulk-only)
+    9, TUSB_DESC_INTERFACE, 0, 0, 2, 0x08, 0x06, 0x50, 0,
+    7, TUSB_DESC_ENDPOINT, EP_MSC_IN,  TUSB_XFER_BULK, 64, 0, 0,
+    7, TUSB_DESC_ENDPOINT, EP_MSC_OUT, TUSB_XFER_BULK, 64, 0, 0,
     // interfata EEM: clasa 2 (CDC), subclasa 0x0C (EEM), protocol 0x07 (EEM)
-    9, TUSB_DESC_INTERFACE, 0, 0, 2, 0x02, 0x0C, 0x07, 0,
+    9, TUSB_DESC_INTERFACE, 1, 0, 2, 0x02, 0x0C, 0x07, 0,
     7, TUSB_DESC_ENDPOINT, EP_EEM_IN,  TUSB_XFER_BULK, 64, 0, 0,
     7, TUSB_DESC_ENDPOINT, EP_EEM_OUT, TUSB_XFER_BULK, 64, 0, 0,
 };
 
 // ---------------- stare ----------------
 static uint8_t s_ep_in, s_ep_out;
+static uint8_t s_msc_in, s_msc_out;
+static uint8_t s_msc_state;             // 0 asteapta CBW, 1 date, 2 CSW
 static volatile bool s_mounted;
 static volatile bool s_tx_busy;
 static volatile bool s_zlp_pending;
@@ -190,6 +198,8 @@ static void d_reset(uint8_t rhport)
 {
     (void)rhport;
     s_ep_in = s_ep_out = 0;
+    s_msc_in = s_msc_out = 0;
+    s_msc_state = 0;
     s_tx_busy = false;
     s_zlp_pending = false;
     s_inflight = 0;
@@ -197,8 +207,78 @@ static void d_reset(uint8_t rhport)
     s_mounted = false;
 }
 
+// ---------------- stick gol (bulk-only, fara mediu) ----------------
+static uint8_t s_cbw[64] TU_ATTR_ALIGNED(4);
+static uint8_t s_msc_data[512] TU_ATTR_ALIGNED(4);
+static uint8_t s_csw[13] TU_ATTR_ALIGNED(4);
+static uint8_t s_sense_key, s_asc;
+
+static void msc_wait_cbw(uint8_t rhport)
+{
+    s_msc_state = 0;
+    usbd_edpt_xfer(rhport, s_msc_out, s_cbw, sizeof s_cbw, false);
+}
+static void msc_send_csw(uint8_t rhport)
+{
+    s_msc_state = 2;
+    usbd_edpt_xfer(rhport, s_msc_in, s_csw, sizeof s_csw, false);
+}
+static void msc_command(uint8_t rhport, uint32_t n)
+{
+    if (n < 31 || memcmp(s_cbw, "USBC", 4) != 0) { msc_wait_cbw(rhport); return; }
+    uint32_t want = s_cbw[8] | (s_cbw[9] << 8) | (s_cbw[10] << 16) | ((uint32_t)s_cbw[11] << 24);
+    bool dir_in = (s_cbw[12] & 0x80) != 0;
+    uint8_t op = s_cbw[15], status = 0;
+    uint32_t have = 0;
+    memset(s_msc_data, 0, sizeof s_msc_data);
+    switch (op) {
+    case 0x12:                                   // INQUIRY
+        s_msc_data[1] = 0x80;                    // amovibil
+        s_msc_data[2] = 0x02; s_msc_data[3] = 0x02; s_msc_data[4] = 31;
+        memcpy(s_msc_data + 8, "Linux   File-Stor Gadget0001", 28);
+        have = 36; break;
+    case 0x03:                                   // REQUEST SENSE
+        s_msc_data[0] = 0x70; s_msc_data[2] = s_sense_key; s_msc_data[7] = 10; s_msc_data[12] = s_asc;
+        s_sense_key = s_asc = 0;
+        have = 18; break;
+    case 0x1A: s_msc_data[0] = 3; have = 4; break;           // MODE SENSE(6)
+    case 0x1E: case 0x1B: break;                              // PREVENT REMOVAL, START STOP
+    case 0x00: case 0x23: case 0x25: case 0x28: case 0x2A:    // fara mediu
+        status = 1; s_sense_key = 0x02; s_asc = 0x3A; break;
+    default: status = 1; s_sense_key = 0x05; s_asc = 0x20; break;
+    }
+    uint32_t len = want < sizeof s_msc_data ? want : sizeof s_msc_data;
+    if (dir_in && !status && have < len) len = have;
+    uint32_t residue = want - (have < want ? have : want);
+    memcpy(s_csw, "USBS", 4);
+    memcpy(s_csw + 4, s_cbw + 4, 4);             // tag
+    memcpy(s_csw + 8, &residue, 4);
+    s_csw[12] = status;
+    if (!want) { msc_send_csw(rhport); return; }
+    s_msc_state = 1;
+    usbd_edpt_xfer(rhport, dir_in ? s_msc_in : s_msc_out, s_msc_data, (uint16_t)len, false);
+}
+static void msc_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
+{
+    if (s_msc_state == 0 && ep == s_msc_out) {
+        if (res == XFER_RESULT_SUCCESS) msc_command(rhport, n); else msc_wait_cbw(rhport);
+    } else if (s_msc_state == 1) {
+        msc_send_csw(rhport);
+    } else if (s_msc_state == 2 && ep == s_msc_in) {
+        msc_wait_cbw(rhport);
+    }
+}
+
 static uint16_t d_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_t max_len)
 {
+    if (itf->bInterfaceClass == 0x08) {
+        uint16_t len = sizeof(tusb_desc_interface_t) + 2 * sizeof(tusb_desc_endpoint_t);
+        if (max_len < len) return 0;
+        if (!usbd_open_edpt_pair(rhport, tu_desc_next(itf), 2, TUSB_XFER_BULK, &s_msc_out, &s_msc_in)) return 0;
+        msc_wait_cbw(rhport);
+        ESP_LOGI(TAG, "stick gol deschis");
+        return len;
+    }
     if (itf->bInterfaceClass != 0x02 || itf->bInterfaceSubClass != 0x0C || itf->bInterfaceProtocol != 0x07) return 0;
     uint16_t drv_len = sizeof(tusb_desc_interface_t) + 2 * sizeof(tusb_desc_endpoint_t);
     if (max_len < drv_len) return 0;
@@ -224,12 +304,21 @@ static bool d_control(uint8_t rhport, uint8_t stage, tusb_control_request_t cons
             return tud_control_xfer(rhport, req, &alt, 1);
         }
     }
+    if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS && req->bRequest == 0xFE) {   // Get Max LUN
+        static uint8_t lun = 0;
+        return tud_control_xfer(rhport, req, &lun, 1);
+    }
+    if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS && req->bRequest == 0xFF) {   // Bulk-Only Reset
+        s_msc_state = 0;
+        return tud_control_status(rhport, req);
+    }
     ESP_LOGW(TAG, "control necunoscut type=%u req=0x%02x", req->bmRequestType_bit.type, req->bRequest);
     return false;
 }
 
 static bool d_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
 {
+    if (ep && (ep == s_msc_in || ep == s_msc_out)) { msc_xfer(rhport, ep, res, n); return true; }
     if (ep == s_ep_out && ep) {
         if (res == XFER_RESULT_SUCCESS && n) rx_parse(s_rx_buf, n);
         usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false);

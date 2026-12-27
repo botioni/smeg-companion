@@ -307,6 +307,14 @@ static esp_err_t h_index(httpd_req_t *req)
     return httpd_resp_send(req, PAGE, sizeof PAGE - 1);
 }
 
+// adrese necunoscute: doar notate in log, fara pagina intreaga (unitatea are memorie putina)
+static esp_err_t h_404(httpd_req_t *req)
+{
+    log_req(req);
+    httpd_resp_set_status(req, "404 Not Found");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, "nu exista");
+}
 static esp_err_t h_res(httpd_req_t *req)
 {
     log_req(req);
@@ -521,7 +529,7 @@ static void web_start(void)
         { .uri = "/2/core.js",         .method = HTTP_GET, .handler = h_js },
         { .uri = "/2/widgetengine/*",  .method = HTTP_GET, .handler = h_redirect_res },
         { .uri = "/api/*",             .method = HTTP_GET, .handler = h_empty },
-        { .uri = "/*",                 .method = HTTP_GET, .handler = h_index },   // orice altceva: logat + pagina
+        { .uri = "/*",                 .method = HTTP_GET, .handler = h_404 },     // orice altceva: logat + 404
     };
     for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) httpd_register_uri_handler(srv, &u[i]);
     ESP_LOGI(TAG, "web pe 192.168.0.2:8080");

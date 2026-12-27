@@ -10,9 +10,9 @@ final class PageDeploy {
     private PageDeploy() { }
 
     static String pageIp(Context c) {
-        if (isUnitStyle(c)) return "192.168.0.2";   // pagina unitatii merge NUMAI prin dongle-ul ESP
         String s = Bt.prefs(c).getString("page_ip", "");
         if (s != null && !s.trim().isEmpty()) return s.trim();
+        if (isUnitStyle(c)) return "192.168.0.2";   // implicit: dongle-ul ESP
         String pan = Net.panIp();
         if (pan != null) return pan;
         String loc = Net.localIp();

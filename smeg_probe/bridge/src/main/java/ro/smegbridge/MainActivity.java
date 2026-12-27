@@ -1089,6 +1089,7 @@ public class MainActivity extends Activity {
         });
         box.addView(wideBtn, lp(0, 8));
 
+        box.addView(button("Seteaza IP pagina", false, this::pageIpDialog), lp(0, 8));
         box.addView(button("3. Instaleaza de pe stick in unitate (cu backup)", true, () -> {
             pageLogClear("Instalez pagina de pe stick (/bd0/our.html) in unitate...\n");
             new Thread(() -> {
@@ -1121,6 +1122,33 @@ public class MainActivity extends Activity {
 
         pageDlg = darkDialog("Pagina unitate", box);
         pageDlg.show();
+    }
+
+    private void pageIpDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(label("IP telefon pentru pagina (var B2='http://<ip>:8080')", 11, MUTED, false));
+        EditText e = input("ex: 10.98.49.9 (PAN) sau 192.168.0.2 (ESP)");
+        e.setText(PageDeploy.pageIp(this));
+        box.addView(e, lp(0, 8));
+        box.addView(label("Adresa de unde pagina cere datele. PAN = IP-ul telefonului (10.98.49.x); ESP = 192.168.0.2. "
+                + "Gol = 192.168.0.2. Dupa schimbare: exporta din nou pagina pe stick.", 11, MUTED, false), lp(0, 10));
+        Dialog[] holder = new Dialog[1];
+        box.addView(button("Salveaza", true, () -> {
+            String ip = e.getText().toString().trim();
+            Bt.prefs(this).edit().putString("page_ip", ip).apply();
+            String cur = PageDeploy.pageIp(this);
+            toast("IP pagina: " + cur);
+            if (pageLog != null) {
+                String old = pageLog.getText().toString();
+                pageLog.setText(old + "\nIP pagina setat: " + cur + "\n");
+            }
+            if (holder[0] != null) holder[0].dismiss();
+        }), lp(0, 8));
+        box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
+        Dialog d = darkDialog("IP pagina unitate", box);
+        holder[0] = d;
+        d.show();
     }
 
     private void pageTelnetDialog() {

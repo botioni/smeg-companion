@@ -10,6 +10,7 @@
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
 #include "esp_http_server.h"
+#include "esp_timer.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tusb.h"
@@ -365,6 +366,14 @@ static void web_start(void)
     ESP_LOGI(TAG, "web pe 192.168.0.2:8080");
 }
 
+// stare periodica in loguri, ca sa apara si dupa ce inelul a sters mesajele de pornire
+static void stat_cb(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "stare: usb=%d eem=%d rx=%u tx=%u drop=%u echo=%u http=%u", (int)tud_mounted(), (int)s_mounted,
+             (unsigned)s_rx_frames, (unsigned)s_tx_frames, (unsigned)s_drop, (unsigned)s_echo, (unsigned)s_http);
+}
+
 // ---------------- API public ----------------
 void eem_start(void)
 {
@@ -393,6 +402,9 @@ void eem_start(void)
     tusb_cfg.descriptor.full_speed_config = s_cfg_desc;
     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
     web_start();
+    const esp_timer_create_args_t ta = { .callback = stat_cb, .name = "eemstat" };
+    esp_timer_handle_t th;
+    if (esp_timer_create(&ta, &th) == ESP_OK) esp_timer_start_periodic(th, 10 * 1000000ULL);
     ESP_LOGI(TAG, "EEM pornit: 243a:0001, IP 192.168.0.2/30");
 }
 

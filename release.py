@@ -39,10 +39,17 @@ def public_companion():
         raise SystemExit("OPRIT: versiunea din build.gradle difera de " + c[2])
     return apk
 
-shutil.copyfile(public_companion(), R / "SmegProbe-latest.apk")
+try:
+    shutil.copyfile(public_companion(), R / "SmegProbe-latest.apk")
+    with_companion = True
+except SystemExit as e:
+    print("Companion NU se publica:", e)
+    with_companion = False
 shutil.copyfile(b[1], R / "SmegBridge-latest.apk")
 tag = f"apk-b{b[2]}-c{c[2]}"
-assets = [str(R / "SmegProbe-latest.apk"), str(R / "SmegBridge-latest.apk")]
+assets = [str(R / "SmegBridge-latest.apk")]
+if with_companion:
+    assets.append(str(R / "SmegProbe-latest.apk"))
 KEEP_OLD = 10
 
 def run(*a, **kw): return subprocess.run(list(a), cwd=R, check=True, **kw)

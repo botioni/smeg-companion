@@ -10,9 +10,13 @@ final class PageDeploy {
     private PageDeploy() { }
 
     static String pageIp(Context c) {
+        if (isUnitStyle(c)) return "192.168.0.2";   // pagina unitatii merge NUMAI prin dongle-ul ESP
         String s = Bt.prefs(c).getString("page_ip", "");
         if (s != null && !s.trim().isEmpty()) return s.trim();
-        return "192.168.0.2";   // dongle-ul ESP pe USB: adresa fixa, nu depinde de PAN
+        String pan = Net.panIp();
+        if (pan != null) return pan;
+        String loc = Net.localIp();
+        return loc == null ? "10.165.237.41" : loc;
     }
 
     static String unitIp(Context c) {

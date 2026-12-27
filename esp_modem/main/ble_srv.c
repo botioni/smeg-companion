@@ -46,6 +46,19 @@ static volatile uint32_t s_count;
 static volatile int64_t s_last_us;
 static volatile bool s_has_data;
 
+// cJSON e recursiv: un JSON foarte imbricat ar depasi stiva (datele reale au 4 niveluri)
+static bool depth_ok(const char *p)
+{
+    int d = 0; bool str = false;
+    for (; *p; p++) {
+        if (str) { if (*p == '\\' && p[1]) p++; else if (*p == '"') str = false; }
+        else if (*p == '"') str = true;
+        else if (*p == '{' || *p == '[') { if (++d > 8) return false; }
+        else if (*p == '}' || *p == ']') d--;
+    }
+    return true;
+}
+
 static void store_latest(const char *s, size_t len)
 {
     portENTER_CRITICAL(&s_mux);
@@ -66,7 +79,7 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
         if (c == '\n' || c == '\r') {
             if (s_rx_len > 0) {
                 s_rx_buf[s_rx_len] = 0;
-                store_latest(s_rx_buf, s_rx_len);
+                if (depth_ok(s_rx_buf)) store_latest(s_rx_buf, s_rx_len);
                 ESP_LOGI(TAG, "RX %u bytes: %.72s", (unsigned)s_rx_len, s_rx_buf);
                 s_rx_len = 0;
             }
@@ -272,9 +285,19 @@ size_t ble_srv_get_public(char *out, size_t outsz)
     cJSON *r = cJSON_Parse(out);
     out[0] = 0;
     if (!r) return 0;                       // ce nu se poate filtra nu se trimite
-    cJSON_DeleteItemFromObject(r, "list");
-    cJSON_DeleteItemFromObject(cJSON_GetObjectItem(r, "notif"), "nw");
-    if (!cJSON_PrintPreallocated(r, out, (int)outsz, false)) out[0] = 0;
+    cJSON *o = cJSON_CreateObject();        // lista de campuri PERMISE; restul (lista, nw, cmds) nu iese
+    cJSON *on = cJSON_AddObjectToObject(o, "notif");
+    static const char *top[] = { "battery", "charging", "signal", "ts" };
+    static const char *sub[] = { "enabled", "v", "count", "ls" };
+    cJSON *n2 = cJSON_GetObjectItem(r, "notif");
+    for (int i = 0; i < 4; i++) {
+        cJSON *v = cJSON_GetObjectItem(r, top[i]);
+        if (cJSON_IsNumber(v) || cJSON_IsBool(v)) cJSON_AddItemToObject(o, top[i], cJSON_Duplicate(v, false));
+        v = cJSON_GetObjectItem(n2, sub[i]);
+        if (cJSON_IsNumber(v) || cJSON_IsBool(v)) cJSON_AddItemToObject(on, sub[i], cJSON_Duplicate(v, false));
+    }
+    if (!cJSON_PrintPreallocated(o, out, (int)outsz, false)) out[0] = 0;
+    cJSON_Delete(o);
     cJSON_Delete(r);
     return strlen(out);
 }

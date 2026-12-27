@@ -340,7 +340,6 @@ static esp_err_t http_phone(httpd_req_t *req)
                        ble_srv_connected() ? 1 : 0, (unsigned)ble_srv_count(),
                        (unsigned)ble_srv_age_ms(), payload);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     esp_err_t r = httpd_resp_send(req, out, len);
     free(out);

@@ -1,5 +1,6 @@
 ﻿// BLE GATT server (NimBLE) pentru Bridge: primeste JSON de la telefon si il pune in cache.
 // Serviciu 6e400001-... ; RX (write) = 6e400002-... ; TX (notify/read) = 6e400003-...
+#include "cJSON.h"
 #include <string.h>
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
@@ -259,6 +260,23 @@ uint32_t ble_srv_age_ms(void)
     int64_t d = (esp_timer_get_time() - s_last_us) / 1000;
     if (d < 0) d = 0;
     return (uint32_t)d;
+}
+
+// pentru /api/phone (oricine de pe WiFi): aceleasi date, fara textele notificarilor
+size_t ble_srv_get_public(char *out, size_t outsz)
+{
+    if (!out || outsz == 0) return 0;
+    out[0] = 0;
+    size_t n = ble_srv_get_data(out, outsz);
+    if (n == 0) return 0;
+    cJSON *r = cJSON_Parse(out);
+    out[0] = 0;
+    if (!r) return 0;                       // ce nu se poate filtra nu se trimite
+    cJSON_DeleteItemFromObject(r, "list");
+    cJSON_DeleteItemFromObject(cJSON_GetObjectItem(r, "notif"), "nw");
+    if (!cJSON_PrintPreallocated(r, out, (int)outsz, false)) out[0] = 0;
+    cJSON_Delete(r);
+    return strlen(out);
 }
 
 size_t ble_srv_get_data(char *out, size_t outsz)

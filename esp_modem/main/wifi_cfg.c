@@ -326,7 +326,7 @@ static esp_err_t http_phone(httpd_req_t *req)
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_sendstr(req, "no mem");
     }
-    size_t n = ble_srv_get_data(data, 8192);
+    size_t n = ble_srv_get_public(data, 8192);
     char *out = malloc(8704 + 256);
     if (!out) {
         free(data);

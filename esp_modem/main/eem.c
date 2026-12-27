@@ -334,7 +334,7 @@ static esp_err_t h_phone(httpd_req_t *req)
     char *data = malloc(8200);
     char *out = malloc(8200 + 128);
     if (!data || !out) { free(data); free(out); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
-    size_t n = ble_srv_get_data(data, 8192);
+    size_t n = ble_srv_get_public(data, 8192);
     const char *payload = (n > 0 && data[0] == '{') ? data : "null";
     int len = snprintf(out, 8200 + 128, "{\"ble\":%d,\"count\":%u,\"age_ms\":%u,\"data\":%s}",
                        ble_srv_connected() ? 1 : 0, (unsigned)ble_srv_count(), (unsigned)ble_srv_age_ms(), payload);
@@ -369,13 +369,22 @@ static cJSON *ble_root(void)
     return r;
 }
 
+// CORS doar pentru pagina locala de pe unitate (file://), nu pentru site-uri deschise in browserul ei
+static void allow_local_page(httpd_req_t *req)
+{
+    char org[16];
+    if (httpd_req_get_hdr_value_str(req, "Origin", org, sizeof org) != ESP_OK) return;
+    if (strcmp(org, "null") == 0) httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "null");
+    else if (strcmp(org, "file://") == 0) httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "file://");
+}
+
 static esp_err_t send_json(httpd_req_t *req, cJSON *o)
 {
     char *s = o ? cJSON_PrintUnformatted(o) : NULL;
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");   // pagina de pe stick are alt origin
+    allow_local_page(req);
     esp_err_t e = httpd_resp_sendstr(req, s ? s : "{}");
     cJSON_free(s);
     return e;
@@ -384,7 +393,7 @@ static esp_err_t send_json(httpd_req_t *req, cJSON *o)
 static esp_err_t offline(httpd_req_t *req)
 {
     httpd_resp_set_status(req, "503 Service Unavailable");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    allow_local_page(req);
     return httpd_resp_sendstr(req, "fara date BLE");
 }
 

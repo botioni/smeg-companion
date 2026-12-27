@@ -2,7 +2,7 @@
 Pastreaza release-ul curent + cel mult KEEP_OLD vechi; restul sunt sterse.
 Rulare dupa build: python release.py
 """
-import re, json, shutil, subprocess, datetime
+import re, json, shutil, subprocess, datetime, os, zipfile
 from pathlib import Path
 R = Path(__file__).parent
 
@@ -20,7 +20,24 @@ c = newest("SmegProbe-*-full.apk", r"SmegProbe-([\d.]+)-full\.apk$")
 b = newest("SmegBridge-*.apk", r"SmegBridge-([\d.]+)\.apk$")
 if not c or not b:
     raise SystemExit("lipsesc APK-urile")
-shutil.copyfile(c[1], R / "SmegProbe-latest.apk")
+
+def public_companion():
+    """Construieste Companion fara clasele doar-locale (VinLocal) si verifica APK-ul."""
+    env = dict(os.environ, JAVA_HOME=str(next((R / "tools").glob("jdk-21*")).resolve()))
+    gradle = next(Path.home().glob(".gradle/wrapper/dists/gradle-8.11.1-bin/*/gradle-8.11.1/bin/gradle.bat"))
+    subprocess.run([str(gradle), "--offline", "-q", "-PpublicBuild", ":app:assembleDebug"],
+                   cwd=R / "smeg_probe", env=env, check=True)
+    apk = R / "smeg_probe/app/build/outputs/apk/debug/app-debug.apk"
+    with zipfile.ZipFile(apk) as z:
+        for n in z.namelist():
+            if n.endswith(".dex") and b"Lro/smegprobe/VinLocal;" in z.read(n):
+                raise SystemExit("OPRIT: APK-ul public contine VinLocal")
+    m = re.search(r"versionName '([\d.]+)", (R / "smeg_probe/app/build.gradle").read_text(encoding="utf-8"))
+    if not m or m.group(1) != c[2]:
+        raise SystemExit("OPRIT: versiunea din build.gradle difera de " + c[2])
+    return apk
+
+shutil.copyfile(public_companion(), R / "SmegProbe-latest.apk")
 shutil.copyfile(b[1], R / "SmegBridge-latest.apk")
 tag = f"apk-b{b[2]}-c{c[2]}"
 assets = [str(R / "SmegProbe-latest.apk"), str(R / "SmegBridge-latest.apk")]

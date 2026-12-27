@@ -220,3 +220,8 @@ android {
 
 
 
+
+// build public (release.py): fara clasele doar-locale
+if (project.hasProperty('publicBuild')) {
+    android.sourceSets.main.java.exclude '**/VinLocal.java'
+}

@@ -30,6 +30,8 @@ def public_companion():
     apk = R / "smeg_probe/app/build/outputs/apk/debug/app-debug.apk"
     with zipfile.ZipFile(apk) as z:
         for n in z.namelist():
+            if n.startswith("assets/db/"):
+                raise SystemExit("OPRIT: APK-ul contine bazele de date de pe unitate (assets/db)")
             if n.endswith(".dex") and b"Lro/smegprobe/VinLocal;" in z.read(n):
                 raise SystemExit("OPRIT: APK-ul public contine VinLocal")
     m = re.search(r"versionName '([\d.]+)", (R / "smeg_probe/app/build.gradle").read_text(encoding="utf-8"))

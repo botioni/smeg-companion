@@ -120,7 +120,7 @@ function icoImg(it){var p=safePkg(it.pkg);if(!p)return '';var s=icoSrc(p);
 var fails=0,nextTry=0,gotApi=false;
 function skipNet(){if(gotApi)return false;return nextTry&&(new Date()).getTime()<nextTry;}
 function setOff(on){var a=$('xb'),l=$('bl');if(a)a.style.display=on?'block':'none';if(l)l.style.opacity=on?'0.35':'1';var od=$('od');if(od)od.style.background=on?'#ff5c5c':'#34d399';var q=$('bat'),n=$('bn'),p=$('bp');if(q)q.style.borderColor=on?'#5d6b80':'#fff';if(n)n.style.background=on?'#5d6b80':'#fff';if(p)p.style.color=on?'#5d6b80':'#fff';if(on){set('bp','--');var f=$('bf');if(f)f.style.height='0px';for(var i=1;i<=4;i++){var s=$('s'+i);if(s)s.className='sg';}var g=$('bdg');if(g)g.style.display='none';}}
-function netFail(){fails++;nextTry=(new Date()).getTime()+Math.min(6000,3000*fails);setOff(true);}
+function netFail(){fails++;nextTry=(new Date()).getTime()+Math.min(30000,3000*fails);setOff(true);}
 function netOk(){fails=0;nextTry=0;gotApi=true;setOff(false);}
 function carFast(){
   var g=ob('GetCar');if(!g)return;
@@ -362,5 +362,4 @@ setInterval(function(){
   if(tk%30===0)checkUpdate();
 },1000);
 </script>
-
 </body></html>

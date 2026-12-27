@@ -81,7 +81,7 @@ body{background:#02050c}
 <div id="tst" class="p" onclick="toastOpen()"></div>
 <script type="text/javascript">
 window.onerror=function(m,u,l){try{if(window.report)report('js err: '+m+' @'+l);}catch(z){}return true;};
-var B='http://10.114.207.176:8080';
+var B='';
 var PB=0;var WIDE=0;var TOPP=62;var LEFTP=56;
 try{var mt=location.search.match(/[?&]top=(\d+)/);if(mt)TOPP=parseInt(mt[1],10);var ml=location.search.match(/[?&]left=(\d+)/);if(ml)LEFTP=parseInt(ml[1],10);}catch(e){}
 try{var qm=location.search.match(/[?&]api=([^&]+)/);if(qm){var qu=decodeURIComponent(qm[1]);if(/^http:\/\/(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|127\.0\.0\.1|localhost)(:\d+)?$/.test(qu))B=qu;}}catch(e){}
@@ -120,7 +120,7 @@ function icoImg(it){var p=safePkg(it.pkg);if(!p)return '';var s=icoSrc(p);
 var fails=0,nextTry=0,gotApi=false;
 function skipNet(){if(gotApi)return false;return nextTry&&(new Date()).getTime()<nextTry;}
 function setOff(on){var a=$('xb'),l=$('bl');if(a)a.style.display=on?'block':'none';if(l)l.style.opacity=on?'0.35':'1';var od=$('od');if(od)od.style.background=on?'#ff5c5c':'#34d399';var q=$('bat'),n=$('bn'),p=$('bp');if(q)q.style.borderColor=on?'#5d6b80':'#fff';if(n)n.style.background=on?'#5d6b80':'#fff';if(p)p.style.color=on?'#5d6b80':'#fff';if(on){set('bp','--');var f=$('bf');if(f)f.style.height='0px';for(var i=1;i<=4;i++){var s=$('s'+i);if(s)s.className='sg';}var g=$('bdg');if(g)g.style.display='none';}}
-function netFail(){fails++;nextTry=(new Date()).getTime()+Math.min(6000,3000*fails);setOff(true);}
+function netFail(){fails++;nextTry=(new Date()).getTime()+Math.min(30000,3000*fails);setOff(true);}
 function netOk(){fails=0;nextTry=0;gotApi=true;setOff(false);}
 function carFast(){
   var g=ob('GetCar');if(!g)return;
@@ -362,5 +362,4 @@ setInterval(function(){
   if(tk%30===0)checkUpdate();
 },1000);
 </script>
-
 </body></html>

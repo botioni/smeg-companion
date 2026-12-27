@@ -10,6 +10,8 @@
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
 #include "esp_http_server.h"
+#include "cJSON.h"
+#include "lwip/sockets.h"
 #include "esp_timer.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
@@ -122,8 +124,8 @@ static esp_err_t eem_transmit(void *h, void *buffer, size_t len)
     tmp[0] = pl & 0xFF;
     tmp[1] = (pl >> 8) & 0x3F;          // bmType=0 (data), bmCRC=0 (deadbeef)
     memcpy(tmp + 2, buffer, len);
-    tmp[2 + len + 0] = 0xEF; tmp[2 + len + 1] = 0xBE;
-    tmp[2 + len + 2] = 0xAD; tmp[2 + len + 3] = 0xDE;
+    tmp[2 + len + 0] = 0xDE; tmp[2 + len + 1] = 0xAD;      // CRC santinela, big-endian (ca f_eem din Linux)
+    tmp[2 + len + 2] = 0xBE; tmp[2 + len + 3] = 0xEF;
     if (slot_push(tmp, (uint16_t)(len + 6))) {
         s_tx_frames++;
         usbd_defer_func(tx_pump, NULL, false);
@@ -146,7 +148,7 @@ static void rx_frame(const uint8_t *f, size_t n)
     void *copy = malloc(n);
     if (!copy) return;
     memcpy(copy, f, n);
-    if (esp_netif_receive(s_netif, copy, n, NULL) != ESP_OK) free(copy);
+    esp_netif_receive(s_netif, copy, n, NULL);   // netif elibereaza copy si la eroare (eem_free_rx)
 }
 
 static void rx_parse(const uint8_t *b, size_t n)
@@ -343,23 +345,145 @@ static esp_err_t h_phone(httpd_req_t *req)
     return r;
 }
 
+// ---------------- API compatibil cu Bridge (pagina sta pe unitate), din cache-ul BLE ----------------
+// textele notificarilor se dau doar unitatii (capatul USB), nu si clientilor de pe WiFi
+static bool from_unit(httpd_req_t *req)
+{
+    struct sockaddr_storage a;
+    socklen_t l = sizeof a;
+    char ip[48] = "";
+    if (getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&a, &l) != 0) return false;
+    if (a.ss_family == AF_INET) inet_ntop(AF_INET, &((struct sockaddr_in *)&a)->sin_addr, ip, sizeof ip);
+    else inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&a)->sin6_addr, ip, sizeof ip);
+    const char *p = strrchr(ip, ':');          // ::ffff:192.168.0.1
+    return strcmp(p ? p + 1 : ip, "192.168.0.1") == 0;
+}
+
+static cJSON *ble_root(void)
+{
+    char *d = malloc(8200);
+    if (!d) return NULL;
+    size_t n = ble_srv_get_data(d, 8192);
+    cJSON *r = (n > 0 && ble_srv_age_ms() < 20000) ? cJSON_Parse(d) : NULL;   // date vechi = offline
+    free(d);
+    return r;
+}
+
+static esp_err_t send_json(httpd_req_t *req, cJSON *o)
+{
+    char *s = o ? cJSON_PrintUnformatted(o) : NULL;
+    cJSON_Delete(o);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");   // pagina de pe stick are alt origin
+    esp_err_t e = httpd_resp_sendstr(req, s ? s : "{}");
+    cJSON_free(s);
+    return e;
+}
+
+static esp_err_t offline(httpd_req_t *req)
+{
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    return httpd_resp_sendstr(req, "fara date BLE");
+}
+
+static int query_int(httpd_req_t *req, const char *key, int def)
+{
+    char q[128], v[16];
+    if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK) return def;
+    return httpd_query_key_value(q, key, v, sizeof v) == ESP_OK ? atoi(v) : def;
+}
+
+static void copy_item(cJSON *dst, cJSON *src, const char *key)
+{
+    cJSON *v = cJSON_GetObjectItem(src, key);
+    if (v) cJSON_AddItemToObject(dst, key, cJSON_Duplicate(v, true));
+}
+
+static esp_err_t h_status(httpd_req_t *req)
+{
+    cJSON *r = ble_root();
+    if (!r) return offline(req);
+    cJSON *o = cJSON_CreateObject();
+    copy_item(o, r, "battery"); copy_item(o, r, "charging"); copy_item(o, r, "signal");
+    cJSON_Delete(r);
+    return send_json(req, o);
+}
+
+static esp_err_t h_notifications(httpd_req_t *req)
+{
+    cJSON *r = ble_root();
+    if (!r) return offline(req);
+    int last = query_int(req, "l", -1);
+    cJSON *n = cJSON_GetObjectItem(r, "notif");
+    cJSON *o = cJSON_CreateObject();
+    copy_item(o, r, "battery"); copy_item(o, r, "charging"); copy_item(o, r, "signal");
+    copy_item(o, n, "enabled"); copy_item(o, n, "v"); copy_item(o, n, "count"); copy_item(o, n, "ls");
+    cJSON *ls = cJSON_GetObjectItem(n, "ls");
+    if (last >= 0 && ls && ls->valueint > last && from_unit(req)) copy_item(o, n, "nw");
+    cJSON_Delete(r);
+    return send_json(req, o);
+}
+
+// lista: deocamdata doar primele 5 (cat trimite Bridge prin BLE)
+static esp_err_t h_notifs(httpd_req_t *req)
+{
+    if (!from_unit(req)) { httpd_resp_set_status(req, "403 Forbidden"); return httpd_resp_sendstr(req, "doar unitatea"); }
+    cJSON *r = ble_root();
+    if (!r) return offline(req);
+    cJSON *items = cJSON_DetachItemFromObject(cJSON_GetObjectItem(r, "list"), "items");
+    if (!items) items = cJSON_CreateArray();
+    cJSON_Delete(r);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "tot", cJSON_GetArraySize(items));
+    cJSON_AddNumberToObject(o, "off", 0);
+    cJSON_AddItemToObject(o, "items", items);
+    return send_json(req, o);
+}
+
+static esp_err_t h_notif(httpd_req_t *req)
+{
+    if (!from_unit(req)) { httpd_resp_set_status(req, "403 Forbidden"); return httpd_resp_sendstr(req, "doar unitatea"); }
+    cJSON *r = ble_root();
+    if (!r) return offline(req);
+    int id = query_int(req, "id", -1);
+    cJSON *o = NULL, *it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItem(cJSON_GetObjectItem(r, "list"), "items")) {
+        cJSON *v = cJSON_GetObjectItem(it, "id");
+        if (v && v->valueint == id) { o = cJSON_Duplicate(it, true); break; }
+    }
+    cJSON_Delete(r);
+    if (!o) { o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "gone", 1); }
+    return send_json(req, o);
+}
+
+// restul endpoint-urilor Bridge (pageinfo, viewport, report, nmea, place, icon64): raspuns gol
+static esp_err_t h_empty(httpd_req_t *req) { return send_json(req, cJSON_CreateObject()); }
+
 static void web_start(void)
 {
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
     c.server_port = 8080;
     c.ctrl_port = 32770;
-    c.max_uri_handlers = 12;
+    c.max_uri_handlers = 20;
     c.uri_match_fn = httpd_uri_match_wildcard;
     c.lru_purge_enable = true;
+    c.max_open_sockets = 3;          // serverul de pe :80 consuma si el din limita lwIP
     httpd_handle_t srv;
     if (httpd_start(&srv, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd 8080 nu porneste"); return; }
     httpd_uri_t u[] = {
         { .uri = "/",                  .method = HTTP_GET, .handler = h_index },
         { .uri = "/index.html",        .method = HTTP_GET, .handler = h_index },
+        { .uri = "/api/status",        .method = HTTP_GET, .handler = h_status },
+        { .uri = "/api/notifications", .method = HTTP_GET, .handler = h_notifications },
+        { .uri = "/api/notifs",        .method = HTTP_GET, .handler = h_notifs },
+        { .uri = "/api/notif",         .method = HTTP_GET, .handler = h_notif },
         { .uri = "/resources.json",    .method = HTTP_GET, .handler = h_res },
         { .uri = "/api/phone",         .method = HTTP_GET, .handler = h_phone },
         { .uri = "/2/core.js",         .method = HTTP_GET, .handler = h_js },
         { .uri = "/2/widgetengine/*",  .method = HTTP_GET, .handler = h_redirect_res },
+        { .uri = "/api/*",             .method = HTTP_GET, .handler = h_empty },
         { .uri = "/*",                 .method = HTTP_GET, .handler = h_index },   // orice altceva: logat + pagina
     };
     for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) httpd_register_uri_handler(srv, &u[i]);

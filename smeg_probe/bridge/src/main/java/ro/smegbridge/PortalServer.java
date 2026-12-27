@@ -644,7 +644,8 @@ final class PortalServer {
         } catch (Exception e) {
             b.append("\"battery\":-1,\"charging\":false,\"signal\":-1");
         }
-        b.append(",\"notif\":").append(NotifService.summaryJson(-1));
+        b.append(",\"notif\":").append(NotifService.summaryJson(0));   // 0 = include si ultima (nw), pt ESP
+        b.append(",\"list\":").append(NotifService.pageJson(0, 5));
         b.append(",\"cmds\":").append(commandsJson());
         b.append(",\"ts\":").append(System.currentTimeMillis()).append("}");
         return b.toString();

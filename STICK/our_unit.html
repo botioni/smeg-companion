@@ -81,7 +81,7 @@ body{background:#02050c}
 <div id="tst" class="p" onclick="toastOpen()"></div>
 <script type="text/javascript">
 window.onerror=function(m,u,l){try{if(window.report)report('js err: '+m+' @'+l);}catch(z){}return true;};
-var B='http://10.114.207.176:8080';
+var B='http://192.168.0.2:8080';
 var BC=['http://10.114.207.176:8080','http://10.165.237.41:8080'],BCI=0;
 function nextB(){BCI=(BCI+1)%BC.length;B=BC[BCI];try{fails=0;nextTry=0;}catch(e){}}
 var PB=21;var WIDE=0;var TOPP=62;var LEFTP=56;
@@ -366,5 +366,5 @@ setInterval(function(){
 },1000);
 </script>
 <script type="text/javascript" src="ip.js"></script>
-<script type="text/javascript">try{if(window.B2){B=B2;}}catch(e){}</script>
+<script type="text/javascript">try{if(window.B2&&B.indexOf('192.168.0.2')<0){B=B2;}}catch(e){}</script>
 </body></html>

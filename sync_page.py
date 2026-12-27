@@ -55,7 +55,7 @@ def unit_build() -> int:
 
 
 def render_unit_stick(base: str) -> str:
-    s = re.sub(r"var B='[^']*';", "var B='%s';" % B_PAN, base, count=1)
+    s = re.sub(r"var B='[^']*';", "var B='http://192.168.0.2:8080';", base, count=1)
     return re.sub(r"var PB=\d+;", "var PB=%d;" % unit_build(), s, count=1)
 
 
@@ -75,6 +75,7 @@ def main() -> int:
         ub = UNIT_SRC.read_text(encoding="utf-8")
         targets[UNIT_APP] = render_served(ub)
         targets[UNIT_BRIDGE] = render_served(ub)
+        # pagina de pe unitate citeste API-ul de la IP-ul fix al dongle-ului ESP
         targets[UNIT_STICK] = render_unit_stick(ub)
 
     if "--check" in sys.argv:

@@ -12,10 +12,7 @@ final class PageDeploy {
     static String pageIp(Context c) {
         String s = Bt.prefs(c).getString("page_ip", "");
         if (s != null && !s.trim().isEmpty()) return s.trim();
-        String pan = Net.panIp();
-        if (pan != null) return pan;
-        String loc = Net.localIp();
-        return loc == null ? "10.165.237.41" : loc;
+        return "192.168.0.2";   // dongle-ul ESP pe USB: adresa fixa, nu depinde de PAN
     }
 
     static String unitIp(Context c) {

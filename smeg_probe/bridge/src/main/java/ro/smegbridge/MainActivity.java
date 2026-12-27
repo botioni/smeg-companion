@@ -1134,6 +1134,9 @@ public class MainActivity extends Activity {
         box.addView(label("Adresa de unde pagina cere datele. PAN = IP-ul telefonului (10.98.49.x); ESP = 192.168.0.2. "
                 + "Gol = 192.168.0.2. Dupa schimbare: exporta din nou pagina pe stick.", 11, MUTED, false), lp(0, 10));
         Dialog[] holder = new Dialog[1];
+        box.addView(button("ESP: 192.168.0.2", false, () -> e.setText("192.168.0.2")), lp(0, 8));
+        String panNow = Net.panIp();
+        if (panNow != null) box.addView(button("PAN: " + panNow, false, () -> e.setText(panNow)), lp(0, 8));
         box.addView(button("Salveaza", true, () -> {
             String ip = e.getText().toString().trim();
             Bt.prefs(this).edit().putString("page_ip", ip).apply();

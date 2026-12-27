@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Tine legatura telefon <-> unitate cand Android schimba subreteaua bt-pan:
- * gaseste unitatea in /24 si scrie un fisier mic ip.js in unitate cu IP-ul curent
+ * gaseste unitatea in /24 si ii retine adresa
  * al telefonului (pagina il incarca la urmatoarea deschidere).
  */
 final class UnitAddr {
@@ -96,13 +96,6 @@ final class UnitAddr {
             if (f == null) return;
             p.edit().putString("unit_ip", f).apply();
             unit = f;
-        }
-
-        String want = IpJs.content(pan);
-        if (pan.equals(p.getString("ipjs_pan", "")) && want.equals(p.getString("ipjs_txt", ""))) return;
-
-        if (Telnet.writeSmallFile(unit, 23, "/USER_DATA/internet_user/ip.js", want)) {
-            p.edit().putString("ipjs_pan", pan).putString("ipjs_txt", want).apply();
         }
     }
 }

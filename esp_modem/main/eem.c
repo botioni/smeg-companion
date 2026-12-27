@@ -11,6 +11,7 @@
 #include "esp_netif_net_stack.h"
 #include "esp_http_server.h"
 #include "cJSON.h"
+#include <ctype.h>
 #include "lwip/sockets.h"
 #include "esp_timer.h"
 #include "tinyusb.h"
@@ -378,6 +379,16 @@ static void allow_local_page(httpd_req_t *req)
     else if (strcmp(org, "file://") == 0) httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "file://");
 }
 
+// nume de functie simplu; iar un site http deschis in browserul unitatii (are Referer) nu primeste JSONP
+static bool jsonp_allowed(httpd_req_t *req, const char *cb)
+{
+    for (const char *p = cb; *p; p++)
+        if (!isalnum((unsigned char)*p) && *p != '_') return false;
+    char ref[8] = "";
+    httpd_req_get_hdr_value_str(req, "Referer", ref, sizeof ref);
+    return strncmp(ref, "http", 4) != 0;
+}
+
 static esp_err_t send_json(httpd_req_t *req, cJSON *o)
 {
     char *s = o ? cJSON_PrintUnformatted(o) : NULL;
@@ -385,6 +396,23 @@ static esp_err_t send_json(httpd_req_t *req, cJSON *o)
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     allow_local_page(req);
+    // JSONP pentru pagina file:// de pe unitate: cb("<json ca text>"), ca la Bridge
+    char q[160], cb[24] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "cb", cb, sizeof cb);
+    if (cb[0] && jsonp_allowed(req, cb)) {
+        cJSON *str = cJSON_CreateString(s ? s : "{}");
+        char *quoted = str ? cJSON_PrintUnformatted(str) : NULL;
+        cJSON_Delete(str);
+        cJSON_free(s);
+        if (!quoted) return httpd_resp_send_500(req);
+        httpd_resp_set_type(req, "application/javascript; charset=utf-8");
+        httpd_resp_sendstr_chunk(req, cb);
+        httpd_resp_sendstr_chunk(req, "(");
+        httpd_resp_sendstr_chunk(req, quoted);
+        httpd_resp_sendstr_chunk(req, ");");
+        cJSON_free(quoted);
+        return httpd_resp_sendstr_chunk(req, NULL);
+    }
     esp_err_t e = httpd_resp_sendstr(req, s ? s : "{}");
     cJSON_free(s);
     return e;

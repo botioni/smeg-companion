@@ -124,22 +124,6 @@ final class PageDeploy {
         return Telnet.run(unitIp(c), 23, cmd, ms);
     }
 
-    /** Scrie ip.js in unitate: var B2='http://<ip>:8080'; (pagina il incarca la final). */
-    static String writeIpJs(Context c, String ip, StringBuilder log) {
-        log.append("Tinta: ").append(targetLabel(c)).append("\n");
-        if (ip == null || ip.trim().isEmpty()) { log.append("IP gol - nu scriu.\n"); return log.toString(); }
-        ip = ip.trim();
-        boolean esp = onEspAp(c) || unitIp(c).isEmpty();
-        String host = esp ? EspAp.host(c) : unitIp(c);
-        int port = esp ? 2323 : 23;
-        String js = IpJs.content(ip);
-        log.append("Scriu ip.js (").append(js.length()).append(" B) cu JSONP+IP...\n");
-        boolean ok = Telnet.writeSmallFile(host, port, "/USER_DATA/internet_user/ip.js", js);
-        log.append(ok ? "OK: ip.js scris.\n" : "EROARE la scrierea ip.js.\n");
-        log.append(shortOut(runUnit(c, "ll(\"/USER_DATA/internet_user\",1)", 3500))).append("\n");
-        return log.toString();
-    }
-
     static String checkUnit(Context c, StringBuilder log) {
         log.append("Tinta: ").append(targetLabel(c)).append("\n");
         log.append("--- version ---\n").append(shortOut(runUnit(c, "version", 2500))).append("\n");

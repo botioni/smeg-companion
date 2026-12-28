@@ -110,6 +110,31 @@ static void tx_pump(void *arg)
     }
 }
 
+static bool slot_push_eem(const uint8_t *frame, uint16_t len)
+{
+    bool ok = false;
+    uint16_t pl = (uint16_t)(len + 4);
+    uint16_t total = (uint16_t)(len + 6);
+    uint16_t padded = ((total % 64) == 0) ? (uint16_t)(total + 2) : total;
+    if (padded > EEM_BUF) return false;
+    portENTER_CRITICAL(&s_mux);
+    if ((uint8_t)(s_head - s_tail) < TX_SLOTS) {
+        slot_t *s = &s_slot[s_head % TX_SLOTS];
+        s->d[0] = pl & 0xFF;
+        s->d[1] = (pl >> 8) & 0x3F;      // bmType=0 (data), bmCRC=0 (deadbeef)
+        memcpy(s->d + 2, frame, len);
+        s->d[2 + len + 0] = 0xDE; s->d[2 + len + 1] = 0xAD;   // CRC santinela big-endian (ca f_eem)
+        s->d[2 + len + 2] = 0xBE; s->d[2 + len + 3] = 0xEF;
+        if (padded > total) { s->d[total] = 0; s->d[total + 1] = 0; }
+        s->len = padded;
+        s_head++;
+        ok = true;
+    }
+    portEXIT_CRITICAL(&s_mux);
+    if (!ok) s_drop++;
+    return ok;
+}
+
 static bool slot_push(const uint8_t *hdr_and_payload, uint16_t len)
 {
     bool ok = false;
@@ -142,14 +167,7 @@ static esp_err_t eem_transmit(void *h, void *buffer, size_t len)
                  (unsigned)s_tx_calls, (unsigned)len, f[12], f[13],
                  f[0], f[1], f[2], f[3], f[4], f[5]);
     }
-    uint8_t tmp[2 + FRAME_MAX + 4];
-    uint16_t pl = (uint16_t)(len + 4);
-    tmp[0] = pl & 0xFF;
-    tmp[1] = (pl >> 8) & 0x3F;          // bmType=0 (data), bmCRC=0 (deadbeef)
-    memcpy(tmp + 2, buffer, len);
-    tmp[2 + len + 0] = 0xDE; tmp[2 + len + 1] = 0xAD;      // CRC santinela, big-endian (ca f_eem din Linux)
-    tmp[2 + len + 2] = 0xBE; tmp[2 + len + 3] = 0xEF;
-    if (slot_push(tmp, (uint16_t)(len + 6))) {
+    if (slot_push_eem((const uint8_t *)buffer, (uint16_t)len)) {
         s_tx_frames++;
         usbd_defer_func(tx_pump, NULL, false);
     }
@@ -684,6 +702,7 @@ static void web_start(void)
     c.server_port = 8080;
     c.ctrl_port = 32770;
     c.max_uri_handlers = 20;
+    c.stack_size = 8192;
     c.uri_match_fn = httpd_uri_match_wildcard;
     c.lru_purge_enable = true;
     c.max_open_sockets = 8;          // serverul de pe :80 consuma si el din limita lwIP

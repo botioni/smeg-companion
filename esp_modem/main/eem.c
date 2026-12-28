@@ -437,15 +437,6 @@ static esp_err_t h_res(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"href\":[],\"main\":\"/index.html\"}");
 }
 
-static esp_err_t h_redirect_res(httpd_req_t *req)
-{
-    log_req(req);
-    cors(req);
-    httpd_resp_set_status(req, "307 Temporary Redirect");
-    httpd_resp_set_hdr(req, "Location", "/resources.json");
-    return httpd_resp_send(req, NULL, 0);
-}
-
 static esp_err_t h_js(httpd_req_t *req)
 {
     log_req(req);
@@ -681,7 +672,7 @@ static void web_start(void)
     c.max_uri_handlers = 20;
     c.uri_match_fn = httpd_uri_match_wildcard;
     c.lru_purge_enable = true;
-    c.max_open_sockets = 3;          // serverul de pe :80 consuma si el din limita lwIP
+    c.max_open_sockets = 8;          // serverul de pe :80 consuma si el din limita lwIP
     httpd_handle_t srv;
     if (httpd_start(&srv, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd 8080 nu porneste"); return; }
     httpd_uri_t u[] = {
@@ -699,7 +690,7 @@ static void web_start(void)
         { .uri = "/resources.json",    .method = HTTP_GET, .handler = h_res },
         { .uri = "/api/phone",         .method = HTTP_GET, .handler = h_phone },
         { .uri = "/2/core.js",         .method = HTTP_GET, .handler = h_js },
-        { .uri = "/2/widgetengine/*",  .method = HTTP_GET, .handler = h_redirect_res },
+        { .uri = "/2/widgetengine/*",  .method = HTTP_GET, .handler = h_res },
         { .uri = "/api/*",             .method = HTTP_GET, .handler = h_empty },
         { .uri = "/*",                 .method = HTTP_GET, .handler = h_404 },     // orice altceva: logat + 404
     };

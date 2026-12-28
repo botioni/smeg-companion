@@ -478,6 +478,7 @@ void wifi_cfg_start_http(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.lru_purge_enable = true;
     cfg.stack_size = 8192;
+    cfg.max_open_sockets = 4;
     cfg.max_uri_handlers = 14;
     if (httpd_start(&s_srv, &cfg) != ESP_OK) {
         ESP_LOGW(TAG, "httpd start fail");

@@ -630,8 +630,9 @@ function nt(){
     x.send(null);
   }catch(z){offline();}
 }
-try{fitPage();setTimeout(fitPage,150);setTimeout(fitPage,700);setTimeout(fitPage,2200);window.scrollTo(0,0);}catch(e){}carStatic();carFast();carSlow();nt();
-setTimeout(reportPos,4000);
+try{fitPage();setTimeout(fitPage,150);setTimeout(fitPage,700);setTimeout(fitPage,2200);window.scrollTo(0,0);}catch(e){}carStatic();carFast();
+setTimeout(function(){carSlow();nt();},400);
+setTimeout(reportPos,4400);
 setTimeout(function(){if(!gotApi)offline();},6000);
 try{window.onresize=function(){fitPage();};}catch(e){}
 var tk=0;
@@ -664,7 +665,7 @@ try{
 }catch(e){}
   if(tk%15===6)commands();
 },1000);
-phoneStatus();
+setTimeout(phoneStatus,600);
 </script>
 </body>
 </html>

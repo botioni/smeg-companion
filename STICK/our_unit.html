@@ -349,8 +349,9 @@ function fitPage(){
 }
 try{if(location.protocol!=='file:'){var vx=mkXHR();vx.open('GET',B+'/api/viewport?w='+window.innerWidth+'&h='+window.innerHeight+'&sw='+(screen.width||0)+'&sh='+(screen.height||0)+'&ua='+encodeURIComponent(navigator.userAgent||''),true);vx.send(null);}}catch(e){}
 try{fitPage();setTimeout(fitPage,150);setTimeout(fitPage,700);setTimeout(fitPage,2200);window.scrollTo(0,0);window.onresize=fitPage;}catch(e){}
-setOff(true);carFast();carSlow();nt();
-setTimeout(reportPos,4000);
+setOff(true);carFast();
+setTimeout(function(){carSlow();nt();},400);
+setTimeout(reportPos,4400);
 setTimeout(function(){if(!gotApi)setOff(true);},6000);
 var tk=0;
 setInterval(function(){

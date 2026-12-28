@@ -192,6 +192,8 @@ static bool get_param(httpd_req_t *req, const char *key, char *out, size_t outsz
 
 static esp_err_t http_root(httpd_req_t *req)
 {
+    smeg_crumb("h_root");
+    ESP_LOGI(TAG, "HTTP80 /");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, WEB_UI_HTML, HTTPD_RESP_USE_STRLEN);
@@ -226,6 +228,8 @@ static void apply_settings(httpd_req_t *req, bool *wifi_changed, bool *any)
 
 static esp_err_t http_save(httpd_req_t *req)
 {
+    smeg_crumb("h_save");
+    ESP_LOGI(TAG, "HTTP80 /save");
     bool wifi_changed = false, any = false;
     apply_settings(req, &wifi_changed, &any);
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -272,16 +276,20 @@ static void build_status_json(char *js, size_t jsz)
              "{\"fw\":%d,\"fw_str\":\"%s\",\"build\":\"%s %s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
              "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
-             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\"}",
+             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\","
+             "\"rst\":\"%s\",\"last\":\"%s\"}",
              SMEG_FW_VERSION, SMEG_FW_VERSION_STR, __DATE__, __TIME__, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
              (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
-             (unsigned)esp_get_free_heap_size(), ota_s);
+             (unsigned)esp_get_free_heap_size(), ota_s,
+             smeg_reset_str(), smeg_prev_crumb());
 }
 
 static esp_err_t http_status(httpd_req_t *req)
 {
+    smeg_crumb("h_status");
+    ESP_LOGI(TAG, "HTTP80 /api/status");
     char js[1536];
     build_status_json(js, sizeof js);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
@@ -292,6 +300,8 @@ static esp_err_t http_status(httpd_req_t *req)
 
 static esp_err_t http_settings(httpd_req_t *req)
 {
+    smeg_crumb("h_set");
+    ESP_LOGI(TAG, "HTTP80 /api/settings");
     char ssid[40] = {0}, pass[72] = {0}, bridge[64] = {0}, js[768], ssid_j[80], bridge_j[140];
     bool wifi_changed = false, any = false;
     apply_settings(req, &wifi_changed, &any);
@@ -321,6 +331,8 @@ static esp_err_t http_settings(httpd_req_t *req)
 
 static esp_err_t http_phone(httpd_req_t *req)
 {
+    smeg_crumb("h_phone");
+    ESP_LOGI(TAG, "HTTP80 /api/phone");
     char *data = malloc(8704);
     if (!data) {
         httpd_resp_set_status(req, "500 Internal Server Error");
@@ -362,6 +374,8 @@ static void json_app(char *buf, size_t sz, size_t *len, const char *fmt, ...)
 
 static esp_err_t http_scan(httpd_req_t *req)
 {
+    smeg_crumb("h_scan");
+    ESP_LOGI(TAG, "HTTP80 /api/scan");
     wifi_scan_config_t sc = {0};
     sc.show_hidden = 0;
     esp_err_t e = esp_wifi_scan_start(&sc, true);
@@ -415,6 +429,8 @@ static esp_err_t http_scan(httpd_req_t *req)
 
 static esp_err_t http_logs(httpd_req_t *req)
 {
+    smeg_crumb("h_logs");
+    ESP_LOGI(TAG, "HTTP80 /api/logs");
     char *buf = malloc(20480);
     if (!buf) {
         httpd_resp_set_status(req, "500 Internal Server Error");
@@ -431,6 +447,8 @@ static esp_err_t http_logs(httpd_req_t *req)
 
 static esp_err_t http_ota(httpd_req_t *req)
 {
+    smeg_crumb("h_ota");
+    ESP_LOGI(TAG, "HTTP80 /api/ota len=%d", req->content_len);
     if (req->method != HTTP_POST) {
         httpd_resp_set_status(req, "405 Method Not Allowed");
         return httpd_resp_sendstr(req, "POST only");
@@ -472,6 +490,15 @@ static esp_err_t http_ota(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t http_notfound(httpd_req_t *req)
+{
+    smeg_crumb("h_404");
+    ESP_LOGI(TAG, "HTTP80 %s (404)", req->uri);
+    httpd_resp_set_status(req, "404 Not Found");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, "nu");
+}
+
 void wifi_cfg_start_http(void)
 {
     if (s_srv) return;
@@ -480,6 +507,7 @@ void wifi_cfg_start_http(void)
     cfg.stack_size = 8192;
     cfg.max_open_sockets = 4;
     cfg.max_uri_handlers = 14;
+    cfg.uri_match_fn = httpd_uri_match_wildcard;
     if (httpd_start(&s_srv, &cfg) != ESP_OK) {
         ESP_LOGW(TAG, "httpd start fail");
         s_srv = NULL;
@@ -493,6 +521,7 @@ void wifi_cfg_start_http(void)
     httpd_uri_t u6 = { .uri = "/api/phone", .method = HTTP_GET, .handler = http_phone };
     httpd_uri_t u7 = { .uri = "/api/scan", .method = HTTP_GET, .handler = http_scan };
     httpd_uri_t u8 = { .uri = "/api/logs", .method = HTTP_GET, .handler = http_logs };
+    httpd_uri_t u9 = { .uri = "/*", .method = HTTP_GET, .handler = http_notfound };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
     httpd_register_uri_handler(s_srv, &u3);
@@ -501,5 +530,6 @@ void wifi_cfg_start_http(void)
     httpd_register_uri_handler(s_srv, &u6);
     httpd_register_uri_handler(s_srv, &u7);
     httpd_register_uri_handler(s_srv, &u8);
+    httpd_register_uri_handler(s_srv, &u9);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }

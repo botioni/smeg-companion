@@ -18,6 +18,8 @@
 #include "tinyusb_cdc_acm.h"
 #include "tusb.h"
 #include "nvs_flash.h"
+#include "nvs.h"
+#include "esp_system.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -281,6 +283,77 @@ static void lcd_text(int x, int y, const char *s, uint16_t color)
         lcd_char(x, y, *s, color, 1);
 }
 
+// ---------------- diagnostic reset/crash ----------------
+static const char *s_rst_name = "UNKNOWN";
+static char s_prev_crumb[12] = "-";
+static char s_last_crumb[12] = "-";
+static int64_t s_crumb_nvs_us = 0;
+
+static const char *rst_short(esp_reset_reason_t r)
+{
+    switch (r) {
+    case ESP_RST_POWERON:   return "PWRON";
+    case ESP_RST_SW:        return "SW";
+    case ESP_RST_PANIC:     return "PANIC";
+    case ESP_RST_INT_WDT:   return "INTWDT";
+    case ESP_RST_TASK_WDT:  return "TSKWDT";
+    case ESP_RST_WDT:       return "WDT";
+    case ESP_RST_BROWNOUT:  return "BROWN";
+    case ESP_RST_DEEPSLEEP: return "SLP";
+    case ESP_RST_EXT:       return "EXT";
+    default:                return "UNKNOWN";
+    }
+}
+
+void smeg_diag_init(void)
+{
+    s_rst_name = rst_short(esp_reset_reason());
+    s_prev_crumb[0] = '-'; s_prev_crumb[1] = 0;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
+        size_t len = sizeof s_prev_crumb;
+        if (nvs_get_str(h, "crumb", s_prev_crumb, &len) != ESP_OK ||
+            !s_prev_crumb[0]) {
+            s_prev_crumb[0] = '-'; s_prev_crumb[1] = 0;
+        }
+        nvs_close(h);
+    }
+    strncpy(s_last_crumb, "boot", sizeof s_last_crumb - 1);
+    s_last_crumb[sizeof s_last_crumb - 1] = 0;
+    nvs_handle_t w;
+    if (nvs_open("smegcfg", NVS_READWRITE, &w) == ESP_OK) {
+        nvs_set_str(w, "crumb", "boot");
+        nvs_commit(w);
+        nvs_close(w);
+    }
+    s_crumb_nvs_us = esp_timer_get_time();
+}
+
+const char *smeg_reset_str(void) { return s_rst_name; }
+const char *smeg_prev_crumb(void) { return s_prev_crumb; }
+
+void smeg_crumb(const char *s)
+{
+    if (!s || !s[0]) return;
+    char b[12];
+    size_t n = strlen(s);
+    if (n > 8) n = 8;
+    memcpy(b, s, n);
+    b[n] = 0;
+    if (strcmp(b, s_last_crumb) == 0) return;
+    strncpy(s_last_crumb, b, sizeof s_last_crumb - 1);
+    s_last_crumb[sizeof s_last_crumb - 1] = 0;
+    int64_t now = esp_timer_get_time();
+    if (now - s_crumb_nvs_us < 3000000LL) return;    // limiteaza scrierile in NVS
+    s_crumb_nvs_us = now;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "crumb", b);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
 // ---------------- status for display ----------------
 static volatile int usb_connected = 0;
 int smeg_usb_connected(void) { return usb_connected || tud_mounted(); }
@@ -302,7 +375,7 @@ void smeg_screen_wake(void)
 
 static void screen_task(void *arg)
 {
-    char l1[96], l2[96], l3[96], l4[96], l5[96];
+    char l1[96], l2[96], l3[96], l4[96], l5[96], l6[96];
     while (1) {
         int64_t idle_ms = (esp_timer_get_time() - screen_on_since) / 1000;
         if (screen_on && idle_ms > (int64_t)wifi_cfg_screen_timeout() * 1000) {
@@ -328,7 +401,8 @@ static void screen_task(void *arg)
             lcd_text(2, 32, l3, 0xFFFF);
             lcd_text(2, 42, l4, 0x07FF);
             lcd_text(2, 53, l5, 0xFFE0);
-            lcd_text(2, 68, "v" SMEG_FW_VERSION_STR " psa key", 0x8410);
+            snprintf(l6, sizeof l6, "v%s R:%s %s", SMEG_FW_VERSION_STR, smeg_reset_str(), smeg_prev_crumb());
+            lcd_text(2, 68, l6, 0x8410);
             lcd_flush();
         }
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -525,6 +599,21 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         snprintf(gw, sizeof gw, IPSTR, IP2STR(&ev->ip_info.gw));
         ota_set_gateway(gw);
         ESP_LOGI(TAG, "wifi ip " IPSTR " gw %s", IP2STR(&ev->ip_info.ip), gw);
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_START) {
+        smeg_crumb("ap_start");
+        ESP_LOGI(TAG, "AP start");
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STOP) {
+        smeg_crumb("ap_stop");
+        ESP_LOGI(TAG, "AP stop");
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
+        wifi_event_ap_staconnected_t *ev = (wifi_event_ap_staconnected_t *)data;
+        smeg_crumb("ap_conn");
+        ESP_LOGI(TAG, "AP STA connect aid=%u", (unsigned)ev->aid);
+        smeg_screen_wake();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED) {
+        wifi_event_ap_stadisconnected_t *ev = (wifi_event_ap_stadisconnected_t *)data;
+        smeg_crumb("ap_disc");
+        ESP_LOGI(TAG, "AP STA disconnect aid=%u", (unsigned)ev->aid);
     }
 }
 
@@ -573,6 +662,8 @@ static void wifi_start(void)
     }
     esp_wifi_set_config(WIFI_IF_AP, &apc);
     esp_wifi_start();
+    esp_err_t tpe = esp_wifi_set_max_tx_power(40);   // 10 dBm: curent de varf mai mic pe AP
+    ESP_LOGI(TAG, "wifi tx 10dBm: %d", (int)tpe);
     wifi_cfg_start_http();
 }
 
@@ -584,7 +675,9 @@ void app_main(void)
         nvs_flash_init();
     }
     modlog_init();
-    ESP_LOGI(TAG, "SMEG USB modem starting");
+    smeg_diag_init();
+    ESP_LOGI(TAG, "SMEG USB modem starting v" SMEG_FW_VERSION_STR " reset=%s last=%s",
+             smeg_reset_str(), smeg_prev_crumb());
     lcd_init();
     esp_netif_init();
     esp_event_loop_create_default();

@@ -84,7 +84,7 @@ static slot_t s_slot[TX_SLOTS] TU_ATTR_ALIGNED(4);
 static volatile uint8_t s_head, s_tail;     // head = scriere, tail = in curs de trimitere
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
-static volatile uint32_t s_rx_frames, s_tx_frames, s_echo, s_http, s_drop;
+static volatile uint32_t s_rx_frames, s_tx_frames, s_tx_calls, s_echo, s_http, s_drop;
 static esp_netif_t *s_netif;
 
 // ---------------- TX ----------------
@@ -131,7 +131,17 @@ static bool slot_push(const uint8_t *hdr_and_payload, uint16_t len)
 static esp_err_t eem_transmit(void *h, void *buffer, size_t len)
 {
     (void)h;
-    if (!s_mounted || len == 0 || len > FRAME_MAX) return ESP_OK;
+    s_tx_calls++;
+    if (!s_mounted || len == 0 || len > FRAME_MAX) {
+        ESP_LOGW(TAG, "tx drop: mounted=%d len=%u", (int)s_mounted, (unsigned)len);
+        return ESP_OK;
+    }
+    if (len >= 14 && s_tx_calls <= 8) {
+        const uint8_t *f = (const uint8_t *)buffer;
+        ESP_LOGI(TAG, "tx #%u len=%u type=%02x%02x dst=%02x:%02x:%02x:%02x:%02x:%02x",
+                 (unsigned)s_tx_calls, (unsigned)len, f[12], f[13],
+                 f[0], f[1], f[2], f[3], f[4], f[5]);
+    }
     uint8_t tmp[2 + FRAME_MAX + 4];
     uint16_t pl = (uint16_t)(len + 4);
     tmp[0] = pl & 0xFF;
@@ -154,9 +164,11 @@ static void eem_free_rx(void *h, void *buffer) { (void)h; free(buffer); }
 static void rx_frame(const uint8_t *f, size_t n)
 {
     s_rx_frames++;
-    if (s_rx_frames <= 12 && n >= 14)
-        ESP_LOGI(TAG, "rx #%u len=%u type=%02x%02x src=%02x:%02x:%02x:%02x:%02x:%02x",
-                 (unsigned)s_rx_frames, (unsigned)n, f[12], f[13], f[6], f[7], f[8], f[9], f[10], f[11]);
+    if (s_rx_frames <= 20 && n >= 14)
+        ESP_LOGI(TAG, "rx #%u len=%u type=%02x%02x dst=%02x:%02x:%02x:%02x:%02x:%02x src=%02x:%02x:%02x:%02x:%02x:%02x",
+                 (unsigned)s_rx_frames, (unsigned)n, f[12], f[13],
+                 f[0], f[1], f[2], f[3], f[4], f[5],
+                 f[6], f[7], f[8], f[9], f[10], f[11]);
     if (!s_netif || n < 14) return;
     void *copy = malloc(n);
     if (!copy) return;
@@ -291,7 +303,8 @@ static uint16_t d_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_
     s_head = s_tail = 0;
     s_tx_busy = false;
     s_mounted = true;
-    usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false);
+    if (!usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false))
+        ESP_LOGE(TAG, "EEM rx arm FAILED");
     ESP_LOGI(TAG, "EEM deschis: out=0x%02x in=0x%02x", s_ep_out, s_ep_in);
     return drv_len;
 }
@@ -326,7 +339,8 @@ static bool d_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
     if (ep && (ep == s_msc_in || ep == s_msc_out)) { msc_xfer(rhport, ep, res, n); return true; }
     if (ep == s_ep_out && ep) {
         if (res == XFER_RESULT_SUCCESS && n) rx_parse(s_rx_buf, n);
-        usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false);
+        if (!usbd_edpt_xfer(rhport, s_ep_out, s_rx_buf, sizeof s_rx_buf, false))
+            ESP_LOGE(TAG, "EEM rx re-arm FAILED (res=%d n=%u)", (int)res, (unsigned)n);
     } else if (ep == s_ep_in && ep) {
         if (s_inflight == 1 && s_tail != s_head) {
             s_tail++;
@@ -702,14 +716,15 @@ static void web_start(void)
 static void stat_cb(void *arg)
 {
     (void)arg;
-    ESP_LOGI(TAG, "stare: usb=%d eem=%d rx=%u tx=%u drop=%u echo=%u http=%u", (int)tud_mounted(), (int)s_mounted,
-             (unsigned)s_rx_frames, (unsigned)s_tx_frames, (unsigned)s_drop, (unsigned)s_echo, (unsigned)s_http);
+    ESP_LOGI(TAG, "stare: usb=%d eem=%d rx=%u txc=%u tx=%u drop=%u echo=%u http=%u", (int)tud_mounted(), (int)s_mounted,
+             (unsigned)s_rx_frames, (unsigned)s_tx_calls, (unsigned)s_tx_frames, (unsigned)s_drop, (unsigned)s_echo, (unsigned)s_http);
 }
 
 // ---------------- API public ----------------
 void eem_start(void)
 {
     static esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_ETH();
+    static const uint8_t s_mac[6] = { 0x02, 0x24, 0x3a, 0x00, 0x00, 0x02 };
     base.flags = ESP_NETIF_FLAG_AUTOUP;
     base.ip_info = &s_ip;
     base.get_ip_event = 0;
@@ -717,15 +732,20 @@ void eem_start(void)
     base.if_key = "EEM_DEF";
     base.if_desc = "eem";
     base.route_prio = 10;
+    memcpy(base.mac, s_mac, sizeof s_mac);
     esp_netif_config_t cfg = { .base = &base, .driver = NULL, .stack = ESP_NETIF_NETSTACK_DEFAULT_ETH };
     s_netif = esp_netif_new(&cfg);
     if (!s_netif) { ESP_LOGE(TAG, "esp_netif_new a esuat"); return; }
     s_drv.base.post_attach = post_attach;
     ESP_ERROR_CHECK(esp_netif_attach(s_netif, &s_drv));
-    uint8_t mac[6] = { 0x02, 0x24, 0x3a, 0x00, 0x00, 0x02 };
-    esp_netif_set_mac(s_netif, mac);
     esp_netif_action_start(s_netif, 0, 0, 0);
+    esp_err_t er = esp_netif_set_mac(s_netif, (uint8_t *)s_mac);
+    if (er != ESP_OK) ESP_LOGE(TAG, "set_mac err %d", (int)er);
     esp_netif_action_connected(s_netif, 0, 0, 0);
+    esp_netif_ip_info_t ipi;
+    memset(&ipi, 0, sizeof ipi);
+    esp_netif_get_ip_info(s_netif, &ipi);
+    ESP_LOGI(TAG, "netif EEM ip=" IPSTR " mask=" IPSTR " gw=" IPSTR, IP2STR(&ipi.ip), IP2STR(&ipi.netmask), IP2STR(&ipi.gw));
 
     tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
     tusb_cfg.descriptor.device = &s_dev_desc;
@@ -752,6 +772,6 @@ void eem_stats(uint32_t *rx, uint32_t *tx, uint32_t *echo, uint32_t *http)
 
 void eem_status_line(char *out, size_t n)
 {
-    snprintf(out, n, "EEM %s rx%u tx%u h%u", eem_mounted() ? "OK" : "wait",
-             (unsigned)s_rx_frames, (unsigned)s_tx_frames, (unsigned)s_http);
+    snprintf(out, n, "EEM %s r%u c%u t%u h%u", eem_mounted() ? "OK" : "wait",
+             (unsigned)s_rx_frames, (unsigned)s_tx_calls, (unsigned)s_tx_frames, (unsigned)s_http);
 }

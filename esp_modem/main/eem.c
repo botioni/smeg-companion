@@ -22,6 +22,7 @@
 #include "eem.h"
 #include "ble_srv.h"
 #include "fw_ver.h"
+#include "page_build.h"
 
 static const char *TAG = "eem";
 
@@ -375,6 +376,10 @@ static const esp_netif_ip_info_t s_ip = {
 // pagina noastra (make_page.py o genereaza din unit.html)
 extern const char PAGE[] asm("_binary_our_html_start");
 extern const char PAGE_END[] asm("_binary_our_html_end");
+extern const char DASH[] asm("_binary_dash_html_start");
+extern const char DASH_END[] asm("_binary_dash_html_end");
+extern const char DIAG[] asm("_binary_diag_html_start");
+extern const char DIAG_END[] asm("_binary_diag_html_end");
 
 static void log_req(httpd_req_t *req)
 {
@@ -396,6 +401,24 @@ static esp_err_t h_index(httpd_req_t *req)
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, PAGE, PAGE_END - PAGE - 1);
+}
+
+static esp_err_t h_dash(httpd_req_t *req)
+{
+    log_req(req);
+    cors(req);
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, DASH, DASH_END - DASH - 1);
+}
+
+static esp_err_t h_diag(httpd_req_t *req)
+{
+    log_req(req);
+    cors(req);
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, DIAG, DIAG_END - DIAG - 1);
 }
 
 // adrese necunoscute: doar notate in log, fara pagina intreaga (unitatea are memorie putina)
@@ -443,6 +466,7 @@ static esp_err_t h_phone(httpd_req_t *req)
                        ble_srv_connected() ? 1 : 0, (unsigned)ble_srv_count(), (unsigned)ble_srv_age_ms(), payload);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    cors(req);
     esp_err_t r = httpd_resp_send(req, out, len);
     free(out); free(data);
     return r;
@@ -472,15 +496,6 @@ static cJSON *ble_root(void)
     return r;
 }
 
-// CORS doar pentru pagina locala de pe unitate (file://), nu pentru site-uri deschise in browserul ei
-static void allow_local_page(httpd_req_t *req)
-{
-    char org[16];
-    if (httpd_req_get_hdr_value_str(req, "Origin", org, sizeof org) != ESP_OK) return;
-    if (strcmp(org, "null") == 0) httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "null");
-    else if (strcmp(org, "file://") == 0) httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "file://");
-}
-
 // nume de functie simplu; iar un site http deschis in browserul unitatii (are Referer) nu primeste JSONP
 static bool jsonp_allowed(httpd_req_t *req, const char *cb)
 {
@@ -497,7 +512,7 @@ static esp_err_t send_json(httpd_req_t *req, cJSON *o)
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    allow_local_page(req);
+    cors(req);
     // JSONP pentru pagina file:// de pe unitate: cb("<json ca text>"), ca la Bridge
     char q[160], cb[24] = "";
     if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "cb", cb, sizeof cb);
@@ -523,7 +538,7 @@ static esp_err_t send_json(httpd_req_t *req, cJSON *o)
 static esp_err_t offline(httpd_req_t *req)
 {
     httpd_resp_set_status(req, "503 Service Unavailable");
-    allow_local_page(req);
+    cors(req);
     return httpd_resp_sendstr(req, "fara date BLE");
 }
 
@@ -597,8 +612,26 @@ static esp_err_t h_notif(httpd_req_t *req)
     return send_json(req, o);
 }
 
-// restul endpoint-urilor Bridge (pageinfo, viewport, report, nmea, place, icon64): raspuns gol
-static esp_err_t h_empty(httpd_req_t *req) { return send_json(req, cJSON_CreateObject()); }
+// restul endpoint-urilor Bridge (viewport, report, nmea, place, icon64): raspuns gol
+static esp_err_t h_empty(httpd_req_t *req) { log_req(req); return send_json(req, cJSON_CreateObject()); }
+
+static esp_err_t h_pageinfo(httpd_req_t *req)
+{
+    log_req(req);
+    cJSON *o = cJSON_CreateObject();
+    // p=unit => pagina unit; altfel dashboard
+    char q[128], p[16] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "p", p, sizeof p);
+    if (strcmp(p, "unit") == 0) {
+        cJSON_AddNumberToObject(o, "build", UNIT_PAGE_BUILD);
+        cJSON_AddStringToObject(o, "url", "/unit.html");
+    } else {
+        cJSON_AddNumberToObject(o, "build", DASH_PAGE_BUILD);
+        cJSON_AddStringToObject(o, "url", "/dashboard.html");
+    }
+    cJSON_AddBoolToObject(o, "serve", 1);
+    return send_json(req, o);
+}
 
 static void web_start(void)
 {
@@ -614,10 +647,14 @@ static void web_start(void)
     httpd_uri_t u[] = {
         { .uri = "/",                  .method = HTTP_GET, .handler = h_index },
         { .uri = "/index.html",        .method = HTTP_GET, .handler = h_index },
+        { .uri = "/unit.html",         .method = HTTP_GET, .handler = h_index },
+        { .uri = "/dashboard.html",    .method = HTTP_GET, .handler = h_dash },
+        { .uri = "/diag.html",         .method = HTTP_GET, .handler = h_diag },
         { .uri = "/api/status",        .method = HTTP_GET, .handler = h_status },
         { .uri = "/api/notifications", .method = HTTP_GET, .handler = h_notifications },
         { .uri = "/api/notifs",        .method = HTTP_GET, .handler = h_notifs },
         { .uri = "/api/notif",         .method = HTTP_GET, .handler = h_notif },
+        { .uri = "/api/pageinfo",      .method = HTTP_GET, .handler = h_pageinfo },
         { .uri = "/resources.json",    .method = HTTP_GET, .handler = h_res },
         { .uri = "/api/phone",         .method = HTTP_GET, .handler = h_phone },
         { .uri = "/2/core.js",         .method = HTTP_GET, .handler = h_js },

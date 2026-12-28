@@ -1044,7 +1044,8 @@ public class MainActivity extends Activity {
                 + "Unitate: " + (ip == null || ip.isEmpty() ? "(necunoscuta - pasul 1)" : ip)
                 + "  |  IP pagina: " + PageDeploy.pageIp(this) + "\n"
                 + "Ordine: 1 Cauta unitatea -> 2 Exporta our.html pe stick -> 3 Instaleaza de pe stick "
-                + "(face backup automat) -> 4 Revino la original.\n";
+                + "(face backup automat) -> 4 Revino la original.\n"
+                + "Sau direct: Portal direct la pagina servita pe IP-ul ales (Bridge sau ESP).\n";
         pageLog = label(note, 11, TEXT, false);
         pageLog.setTypeface(Typeface.MONOSPACE);
         pageLog.setLineSpacing(0, 1.2f);
@@ -1102,6 +1103,18 @@ public class MainActivity extends Activity {
             }, "page-deploy").start();
         }), lp(0, 8));
 
+        box.addView(button("3b. Portal direct la pagina servita (IP-ul ales)", false, () -> {
+            pageLogClear("Setez portalul direct la pagina servita pe IP-ul ales...\n");
+            new Thread(() -> {
+                StringBuilder lg = new StringBuilder();
+                try {
+                    lg.append("Setez portalul direct la pagina servita pe IP-ul ales...\n");
+                    PageDeploy.deployDirect(getApplicationContext(), lg);
+                } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
+                pageLogAppend(lg.toString());
+            }, "page-direct").start();
+        }), lp(0, 8));
+
         box.addView(button("4. Revino la pagina originala (portal default)", false, () -> {
             pageLogClear("Revine la portalul original al unitatii...\n");
             new Thread(() -> {
@@ -1127,12 +1140,12 @@ public class MainActivity extends Activity {
     private void pageIpDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(label("IP telefon pentru pagina (var B2='http://<ip>:8080')", 11, MUTED, false));
+        box.addView(label("IP pentru pagina si API (var B='http://<ip>:8080')", 11, MUTED, false));
         EditText e = input("ex: 10.98.49.9 (PAN) sau 192.168.0.2 (ESP)");
         e.setText(PageDeploy.pageIp(this));
         box.addView(e, lp(0, 8));
-        box.addView(label("Adresa de unde pagina cere datele. PAN = IP-ul telefonului (10.98.49.x); ESP = 192.168.0.2. "
-                + "Gol = 192.168.0.2. Dupa schimbare: exporta din nou pagina pe stick.", 11, MUTED, false), lp(0, 10));
+        box.addView(label("Adresa de unde pagina cere API-ul si pagina. PAN = IP-ul telefonului (10.x); ESP = 192.168.0.2. "
+                + "Gol = PAN daca exista, altfel 192.168.0.2. Fara ip.js: B se scrie direct la export.", 11, MUTED, false), lp(0, 10));
         Dialog[] holder = new Dialog[1];
         box.addView(button("ESP: 192.168.0.2", false, () -> e.setText("192.168.0.2")), lp(0, 8));
         String panNow = Net.panIp();

@@ -12,11 +12,29 @@ final class PageDeploy {
     static String pageIp(Context c) {
         String s = Bt.prefs(c).getString("page_ip", "");
         if (s != null && !s.trim().isEmpty()) return s.trim();
-        if (isUnitStyle(c)) return "192.168.0.2";   // implicit: dongle-ul ESP
         String pan = Net.panIp();
         if (pan != null) return pan;
+        if (isUnitStyle(c)) return "192.168.0.2";   // fara PAN: dongle-ul ESP
         String loc = Net.localIp();
         return loc == null ? "10.165.237.41" : loc;
+    }
+
+    static String portalUrl(Context c) {
+        return "http://" + pageIp(c) + ":8080" + (isUnitStyle(c) ? "/unit.html" : "/dashboard.html");
+    }
+
+    /** Seteaza URL_PSA_portal direct la pagina servita de Bridge/ESP pe IP-ul ales. */
+    static String deployDirect(Context c, StringBuilder log) {
+        log.append("Tinta: ").append(targetLabel(c)).append("\n");
+        String url = portalUrl(c);
+        String suf = String.valueOf(System.currentTimeMillis() % 100000);
+        String setCmd = "taskSpawn(\"tUrl" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", \"" + url + "\", 0)";
+        log.append("portal: ").append(shortOut(runUnit(c, setCmd, 4000))).append("\n");
+        String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
+        log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
+        try { Thread.sleep(600); } catch (InterruptedException ignored) { }
+        log.append("Portal direct: ").append(url).append("\nRedeschide Internet pe unitate (sau reboot).\n");
+        return log.toString();
     }
 
     static String unitIp(Context c) {

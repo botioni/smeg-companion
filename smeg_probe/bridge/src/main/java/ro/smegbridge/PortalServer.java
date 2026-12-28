@@ -361,25 +361,21 @@ final class PortalServer {
                 }
             }
             else if (path.equals("/api/pageinfo")) {
-                boolean serve = false;
-                try { serve = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
                 if (qp(query, "p").equals("unit"))
-                    body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\",\"serve\":" + serve + "}";
+                    body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\",\"serve\":true}";
                 else
-                    body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\",\"serve\":" + serve + "}";
+                    body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\",\"serve\":true}";
             }
             else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
-            else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/index.html")) {
-                boolean serve = false;
-                try { serve = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
-                if (serve) { body = page(false, false); type = "text/html; charset=utf-8"; }
-                else { code = 404; body = "Pagina se citeste din unitate (scrisa din Companion). Pentru teste: Bridge > Serveste pagina din telefon."; type = "text/plain; charset=utf-8"; }
+            else if (path.equals("/dashboard.html")) {
+                body = page(false, false); type = "text/html; charset=utf-8";
             }
             else if (path.equals("/unit.html")) {
-                boolean serveU = false;
-                try { serveU = Bt.prefs(ctx).getBoolean("serve_page", false); } catch (Exception ignored) { }
-                if (serveU) { body = page(true, qp(query, "wide").equals("1")); type = "text/html; charset=utf-8"; }
-                else { code = 404; body = "Pagina se citeste din unitate (scrisa din Companion). Pentru teste: Bridge > Serveste pagina din telefon."; type = "text/plain; charset=utf-8"; }
+                body = page(true, qp(query, "wide").equals("1")); type = "text/html; charset=utf-8";
+            }
+            else if (path.equals("/") || path.equals("/index.html")) {
+                boolean unit = "unit".equals(Bt.prefs(ctx).getString("page_style", "classic"));
+                body = page(unit, unit && qp(query, "wide").equals("1")); type = "text/html; charset=utf-8";
             }
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
             else { code = 404; body = "not found"; type = "text/plain; charset=utf-8"; }
@@ -445,12 +441,13 @@ final class PortalServer {
             bo = p.getInt("bottom_offset", 32);
             r = p.getInt("right_offset", 32);
         } catch (Exception ignored) { }
-        s = s.replace("var B='http://10.165.237.41:8080';", "var B='';");
-        s = s.replace("var TOPP=60;", "var TOPP=" + t + ";");
-        s = s.replace("var LEFTP=56;", "var LEFTP=" + l + ";");
-        s = s.replace("var BOTP=32;", "var BOTP=" + bo + ";");
-        s = s.replace("var RIGHTP=32;", "var RIGHTP=" + r + ";");
-        s = s.replace("var PB=0;", "var PB=" + (unit ? UNIT_BUILD : PAGE_BUILD) + ";");
+        s = s.replaceAll("var B='[^']*';", "var B='';");
+        s = s.replaceAll("var TOPP=\\d+;", "var TOPP=" + t + ";");
+        s = s.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + l + ";");
+        s = s.replaceAll("var BOTP=\\d+;", "var BOTP=" + bo + ";");
+        s = s.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + r + ";");
+        s = s.replaceAll("var PB=\\d+;", "var PB=" + (unit ? UNIT_BUILD : PAGE_BUILD) + ";");
+        try { if (unit && Bt.prefs(ctx).getBoolean("page_wide", false)) wide = true; } catch (Exception ignored) { }
         if (unit && wide) s = WideLayout.apply(s).replace("var WIDE=0;", "var WIDE=1;");
         PAGE_HASH = Integer.toHexString(s.hashCode());
         boolean live = false;

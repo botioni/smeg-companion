@@ -6,12 +6,15 @@ android {
         applicationId 'ro.smegprobe'
         minSdk 26
         targetSdk 34
-        versionCode 250
-        versionName '11.28-full'
+        versionCode 251
+        versionName '11.29-full'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+    androidResources {
+        if (project.hasProperty('publicBuild')) ignoreAssetsPattern 'db'
     }
 }
 
@@ -224,4 +227,5 @@ android {
 // build public (release.py): fara clasele doar-locale
 if (project.hasProperty('publicBuild')) {
     android.sourceSets.main.java.exclude '**/VinLocal.java'
+    android.sourceSets.main.assets.exclude '**/db/**'
 }

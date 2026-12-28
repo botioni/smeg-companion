@@ -233,6 +233,8 @@ final class AdvancedTab {
         lplp.setMargins(0, Ui.dp(app, 8), 0, 0);
         linkPage.setLayoutParams(lplp);
         portal.addView(linkPage);
+        TextView directPage = Ui.buttonSoft(app, "Portal direct la pagina servita (IP-ul ales)", this::directPortal);
+        portal.addView(directPage);
         TextView exportStick = Ui.buttonSoft(app, "Exporta our.html pe USB (din telefon)", () -> {
             String ip = app.pageIp();
             if (ip == null) { app.toast("Nu am IP; porneste tethering-ul."); return; }
@@ -878,10 +880,10 @@ final class AdvancedTab {
     }
 
     private void directPortal() {
-        final String ip = Net.panIp();
-        if (ip == null) { app.toast("Nu ai IP PAN; porneste tethering-ul."); return; }
+        final String ip = app.pageIp();
+        if (ip == null) { app.toast("Nu am IP pentru pagina."); return; }
         app.connectUnit(() -> app.pool.execute(() -> {
-            String url = "http://" + ip + ":8080" + pagePath() + "?top=" + app.topOffset();
+            String url = "http://" + ip + ":8080" + pagePath() + (isWide() && isUnitStyle() ? "?wide=1" : "");
             StringBuilder b = new StringBuilder();
             b.append("URL_PSA_portal = ").append(url).append('\n');
             b.append(app.unit.request("taskSpawn(\"tDir" + (System.currentTimeMillis() % 100000)

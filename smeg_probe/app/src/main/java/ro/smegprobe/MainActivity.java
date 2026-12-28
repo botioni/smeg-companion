@@ -630,11 +630,11 @@ public class MainActivity extends Activity {
     /** Lista fisierelor din stick-ul ales ultima data (diagnostic). */
     /** IP-ul ales pentru pagina (sau PAN/local daca nu s-a ales). */
     String pageIp() {
-        String pan = Net.panIp();
         String v = prefs.getString("page_ip", "");
-        if (pan != null && (v == null || v.isEmpty() || !sameSubnet(v, pan))) return pan;
-        if (v != null && !v.isEmpty()) return v;
+        if (v != null && !v.trim().isEmpty()) return v.trim();
+        String pan = Net.panIp();
         if (pan != null) return pan;
+        if ("unit".equals(prefs.getString("page_style", "classic"))) return "192.168.0.2";
         return Net.localIp();
     }
 
@@ -642,6 +642,7 @@ public class MainActivity extends Activity {
     /** Alege din IP-urile telefonului pe care se scrie pagina. */
     void choosePageIp() {
         final java.util.List<String[]> list = new java.util.ArrayList<>();
+        list.add(new String[]{"ESP (dongle USB) 192.168.0.2", "192.168.0.2"});
         for (String l : Net.interfacesText()) {
             if (l.indexOf(" UP ") < 0) continue;
             String ip = l.substring(l.lastIndexOf(' ') + 1);

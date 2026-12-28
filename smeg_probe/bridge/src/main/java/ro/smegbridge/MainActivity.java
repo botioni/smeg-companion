@@ -43,6 +43,12 @@ public class MainActivity extends Activity {
     private Button toggle;
     private EditText lat, lng, label;
 
+    private String wifiEspLabel() {
+        boolean on = true;
+        try { on = Bt.prefs(this).getBoolean("esp_wifi_on", true); } catch (Exception ignored) { }
+        return on ? "WiFi ESP (AP): PORNIT - apasa ca sa opresti (BLE)" : "WiFi ESP (AP): OPRIT - apasa ca sa pornesti (BLE)";
+    }
+
     private String espSsid() { return EspAp.ssid(this); }
     private String espPass() { return EspAp.pass(this); }
     private String espBase() { return EspAp.base(this); }
@@ -162,6 +168,15 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
             catch (Exception ignored) { }
         }), lp(6, 4));
+        final android.widget.Button wifiEspBtn = button(wifiEspLabel(), false, () -> { });
+        wifiEspBtn.setOnClickListener(v -> {
+            boolean cur = Bt.prefs(this).getBoolean("esp_wifi_on", true);
+            boolean nxt = !cur;
+            Bt.prefs(this).edit().putBoolean("esp_wifi_on", nxt).apply();
+            wifiEspBtn.setText(wifiEspLabel());
+            toast(nxt ? "WiFi ESP: pornit - comanda prin BLE (~3s)" : "WiFi ESP: oprit - comanda prin BLE (~3s)");
+        });
+        root.addView(wifiEspBtn, lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
         root.addView(button("Pagina unitate: schimbare / revenire (telnet + stick)", true, this::showPageDialog), lp(6, 16));
 

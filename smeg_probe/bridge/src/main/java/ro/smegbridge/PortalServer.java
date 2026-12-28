@@ -644,6 +644,9 @@ final class PortalServer {
         b.append(",\"notif\":").append(NotifService.summaryJson(0));   // 0 = include si ultima (nw), pt ESP
         b.append(",\"list\":").append(NotifService.pageJson(0, 5));
         b.append(",\"cmds\":").append(commandsJson());
+        boolean wifiOn = true;
+        try { wifiOn = Bt.prefs(ctx).getBoolean("esp_wifi_on", true); } catch (Exception ignored) { }
+        b.append(",\"wifi\":").append(wifiOn ? 1 : 0);
         b.append(",\"ts\":").append(System.currentTimeMillis()).append("}");
         return b.toString();
     }

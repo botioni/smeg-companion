@@ -14,3 +14,7 @@ int  wifi_cfg_screen_timeout(void);
 bool wifi_cfg_set_screen_timeout(int sec);
 bool wifi_cfg_get_bridge_host(char *out, size_t sz);
 bool wifi_cfg_set_bridge_host(const char *host);
+
+// pornire/oprire WiFi (AP/STA) prin comanda BLE din Bridge
+void smeg_wifi_request(int on);
+int smeg_wifi_is_on(void);

@@ -277,13 +277,13 @@ static void build_status_json(char *js, size_t jsz)
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
              "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
              "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\","
-             "\"rst\":\"%s\",\"last\":\"%s\"}",
+             "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d}",
              SMEG_FW_VERSION, SMEG_FW_VERSION_STR, __DATE__, __TIME__, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
              (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
              (unsigned)esp_get_free_heap_size(), ota_s,
-             smeg_reset_str(), smeg_prev_crumb());
+             smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on());
 }
 
 static esp_err_t http_status(httpd_req_t *req)

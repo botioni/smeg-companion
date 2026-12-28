@@ -362,7 +362,52 @@ static char last_at[24] = "-";
 static volatile int ppp_state = 0;      // 0 off, 1 ready/connect
 static char wifi_line[24] = "WIFI OFF";
 static char ip_line[24] = "-";
-static int wifi_state = 0;              // 0 off, 1 connecting, 2 got ip, 3 fail
+static volatile int wifi_state = 0;     // 0 off, 1 connecting, 2 got ip, 3 fail
+static volatile int s_wifi_on = 1;
+static QueueHandle_t s_wifi_q;
+static bool s_has_creds = false;
+void smeg_screen_wake(void);
+
+void smeg_wifi_request(int on)
+{
+    int v = on ? 1 : 0;
+    if (s_wifi_q) xQueueSend(s_wifi_q, &v, 0);
+}
+
+int smeg_wifi_is_on(void) { return s_wifi_on; }
+
+static void wifi_ctl_task(void *arg)
+{
+    (void)arg;
+    int on;
+    while (xQueueReceive(s_wifi_q, &on, portMAX_DELAY) == pdTRUE) {
+        on = on ? 1 : 0;
+        if (on == s_wifi_on) continue;
+        if (on) {
+            esp_err_t e = esp_wifi_start();
+            ESP_LOGI(TAG, "WiFi BLE ON: %d", (int)e);
+            if (e == ESP_OK) {
+                esp_wifi_set_max_tx_power(40);
+                s_wifi_on = 1;
+                wifi_state = s_has_creds ? 1 : 0;
+                if (!s_has_creds) {
+                    strcpy(wifi_line, "AP " SMEG_AP_SSID);
+                    strcpy(ip_line, "192.168.4.1");
+                }
+            }
+        } else {
+            esp_err_t e = esp_wifi_stop();
+            ESP_LOGI(TAG, "WiFi BLE OFF: %d", (int)e);
+            if (e == ESP_OK) {
+                s_wifi_on = 0;
+                wifi_state = 0;
+                strcpy(wifi_line, "WIFI OFF");
+                ip_line[0] = 0;
+            }
+        }
+        smeg_screen_wake();
+    }
+}
 
 void smeg_screen_wake(void)
 {
@@ -578,8 +623,6 @@ static void cdc_task(void *arg)
 }
 
 // ---------------- WiFi STA (pentru NAT, mai tarziu) ----------------
-static bool s_has_creds = false;
-
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -683,6 +726,8 @@ void app_main(void)
     esp_event_loop_create_default();
     ppp_srv_init();
     ota_init();
+    s_wifi_q = xQueueCreate(4, sizeof(int));
+    xTaskCreate(wifi_ctl_task, "wifictl", 4096, NULL, 5, NULL);
     wifi_start();
     ble_srv_init();
     unit_proxy_start();

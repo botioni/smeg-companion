@@ -17,6 +17,7 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 #include "ble_srv.h"
+#include "wifi_cfg.h"
 
 static const char *TAG = "blesrv";
 #define DEVICE_NAME "SMEG-BRIDGE"
@@ -79,6 +80,12 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
         if (c == '\n' || c == '\r') {
             if (s_rx_len > 0) {
                 s_rx_buf[s_rx_len] = 0;
+                const char *wp = strstr(s_rx_buf, "\"wifi\":");
+                if (wp) {
+                    wp += 7;
+                    while (*wp == ' ') wp++;
+                    if (*wp == '1' || *wp == '0') smeg_wifi_request(*wp == '1');
+                }
                 if (depth_ok(s_rx_buf)) store_latest(s_rx_buf, s_rx_len);
                 ESP_LOGI(TAG, "RX %u bytes: %.72s", (unsigned)s_rx_len, s_rx_buf);
                 s_rx_len = 0;

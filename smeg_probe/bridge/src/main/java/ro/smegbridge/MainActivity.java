@@ -1091,6 +1091,20 @@ public class MainActivity extends Activity {
         box.addView(wideBtn, lp(0, 8));
 
         box.addView(button("Seteaza IP pagina", false, this::pageIpDialog), lp(0, 8));
+        android.widget.Button proxyBtn = button(PageDeploy.proxyLabel(this), false, () -> { });
+        proxyBtn.setOnClickListener(v -> pageProxyDialog(proxyBtn));
+        box.addView(proxyBtn, lp(0, 8));
+        box.addView(button("Aplica proxy pe unitate acum (URL_Proxy)", false, () -> {
+            pageLogClear("Aplic proxy-ul pe unitate...\n");
+            new Thread(() -> {
+                StringBuilder lg = new StringBuilder();
+                try {
+                    lg.append("Aplic proxy-ul pe unitate...\n");
+                    PageDeploy.applyProxy(getApplicationContext(), lg);
+                } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
+                pageLogAppend(lg.toString());
+            }, "page-proxy").start();
+        }), lp(0, 8));
         box.addView(button("3. Instaleaza de pe stick in unitate (cu backup)", true, () -> {
             pageLogClear("Instalez pagina de pe stick (/bd0/our.html) in unitate...\n");
             new Thread(() -> {
@@ -1163,6 +1177,50 @@ public class MainActivity extends Activity {
         }), lp(0, 8));
         box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
         Dialog d = darkDialog("IP pagina unitate", box);
+        holder[0] = d;
+        d.show();
+    }
+
+    private void pageProxyDialog(android.widget.Button btn) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(label("Proxy internet unitate (up_config.internet.URL_Proxy)", 11, MUTED, false));
+        box.addView(label("Gol = fara proxy: browserul cere direct pagina/API (recomandat pentru pagina servita de ESP/Bridge). "
+                + "192.168.0.2:8080 = prin dongle (psakey). PAN = prin telefon. "
+                + "Se scrie pe unitate la pasul 3, 3b sau cu butonul 'Aplica proxy acum'.", 11, MUTED, false), lp(0, 10));
+        Dialog[] holder = new Dialog[1];
+        Runnable refresh = () -> { if (btn != null) btn.setText(PageDeploy.proxyLabel(this)); };
+        box.addView(button("Fara proxy (gol)", false, () -> {
+            PageDeploy.setProxyMode(this, "none", null);
+            refresh.run();
+            toast("Proxy: fara (gol)");
+            if (holder[0] != null) holder[0].dismiss();
+        }), lp(0, 8));
+        box.addView(button("ESP: 192.168.0.2:8080", false, () -> {
+            PageDeploy.setProxyMode(this, "esp", null);
+            refresh.run();
+            toast("Proxy: 192.168.0.2:8080");
+            if (holder[0] != null) holder[0].dismiss();
+        }), lp(0, 8));
+        String panNow = Net.panIp();
+        box.addView(button("PAN telefon: " + (panNow == null ? "(fara PAN)" : panNow + ":8080"), false, () -> {
+            PageDeploy.setProxyMode(this, "pan", null);
+            refresh.run();
+            toast("Proxy: " + PageDeploy.proxyValue(this));
+            if (holder[0] != null) holder[0].dismiss();
+        }), lp(0, 8));
+        box.addView(label("Personalizat (IP:port sau gol):", 11, MUTED, false), lp(0, 10));
+        EditText e = input("ex: 10.98.49.9:8080 sau gol");
+        e.setText(Bt.prefs(this).getString("proxy_custom", ""));
+        box.addView(e, lp(0, 8));
+        box.addView(button("Salveaza personalizat", true, () -> {
+            PageDeploy.setProxyMode(this, "custom", e.getText().toString());
+            refresh.run();
+            toast("Proxy: " + PageDeploy.proxyLabel(this));
+            if (holder[0] != null) holder[0].dismiss();
+        }), lp(0, 8));
+        box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
+        Dialog d = darkDialog("Proxy unitate", box);
         holder[0] = d;
         d.show();
     }

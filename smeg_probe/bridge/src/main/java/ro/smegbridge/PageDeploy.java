@@ -23,6 +23,43 @@ final class PageDeploy {
         return "http://" + pageIp(c) + ":8080" + (isUnitStyle(c) ? "/unit.html" : "/dashboard.html");
     }
 
+    /** Valoarea pentru up_config.internet.URL_Proxy; "" = fara proxy. */
+    static String proxyValue(Context c) {
+        String m = Bt.prefs(c).getString("proxy_mode", "none");
+        if ("esp".equals(m)) return "192.168.0.2:8080";
+        if ("pan".equals(m)) {
+            String pan = Net.panIp();
+            return (pan == null || pan.isEmpty() ? "192.168.0.2" : pan) + ":8080";
+        }
+        if ("custom".equals(m)) return Bt.prefs(c).getString("proxy_custom", "").trim();
+        return "";
+    }
+
+    static String proxyLabel(Context c) {
+        String v = proxyValue(c);
+        return "Proxy unitate (URL_Proxy): " + (v.isEmpty() ? "Fara (gol)" : v);
+    }
+
+    static void setProxyMode(Context c, String mode, String custom) {
+        android.content.SharedPreferences.Editor e = Bt.prefs(c).edit();
+        e.putString("proxy_mode", mode);
+        if (custom != null) e.putString("proxy_custom", custom.trim());
+        e.apply();
+    }
+
+    /** Scrie URL_Proxy pe unitate; gol = sterge proxy-ul (browserul cere direct). */
+    static String applyProxy(Context c, StringBuilder log) {
+        String v = proxyValue(c);
+        log.append("Proxy URL_Proxy = ").append(v.isEmpty() ? "(gol / fara proxy)" : v).append("\n");
+        String suf = String.valueOf(System.currentTimeMillis() % 100000);
+        String setCmd = "taskSpawn(\"tPx" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_Proxy\", \"" + v + "\", 0)";
+        log.append("proxy: ").append(shortOut(runUnit(c, setCmd, 4000))).append("\n");
+        String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
+        log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
+        try { Thread.sleep(400); } catch (InterruptedException ignored) { }
+        return log.toString();
+    }
+
     /** Seteaza URL_PSA_portal direct la pagina servita de Bridge/ESP pe IP-ul ales. */
     static String deployDirect(Context c, StringBuilder log) {
         log.append("Tinta: ").append(targetLabel(c)).append("\n");
@@ -33,6 +70,7 @@ final class PageDeploy {
         String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
         log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
         try { Thread.sleep(600); } catch (InterruptedException ignored) { }
+        applyProxy(c, log);
         log.append("Portal direct: ").append(url).append("\nRedeschide Internet pe unitate (sau reboot).\n");
         return log.toString();
     }
@@ -172,6 +210,7 @@ final class PageDeploy {
         String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
         log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
         try { Thread.sleep(600); } catch (InterruptedException ignored) { }
+        applyProxy(c, log);
         log.append("Gata. Redeschide Internet pe unitate (sau reboot).\n");
         return log.toString();
     }
@@ -187,6 +226,8 @@ final class PageDeploy {
         String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
         log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
         try { Thread.sleep(600); } catch (InterruptedException ignored) { }
+        setProxyMode(c, "none", null);
+        applyProxy(c, log);
         log.append("Portal revenit la originalul unitatii. Redeschide Internet pe unitate.\n");
         return log.toString();
     }

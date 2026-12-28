@@ -1229,7 +1229,8 @@ public class MainActivity extends Activity {
                 try { r = "Pe unitate: " + PageDeploy.readProxy(getApplicationContext()); }
                 catch (Exception ex) { r = "Eroare citire: " + ex; }
                 pageLogClear("Verific URL_Proxy pe unitate...\n" + r + "\n");
-                ui.post(() -> toast(r));
+                final String tr = r;
+                ui.post(() -> toast(tr));
             }, "page-proxy-read").start();
         }), lp(0, 8));
         box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));

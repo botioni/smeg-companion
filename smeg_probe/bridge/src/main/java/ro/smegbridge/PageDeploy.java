@@ -47,6 +47,17 @@ final class PageDeploy {
         e.apply();
     }
 
+    /** Citeste URL_Proxy din unitate (pentru verificare). */
+    static String readProxy(Context c) {
+        String suf = String.valueOf(System.currentTimeMillis() % 10000);
+        String r = runUnit(c, "taskSpawn(\"tGp" + suf + "\", 100, 0, 30000, 0x01114ba4, \"up_config\", \"internet\", \"URL_Proxy\")", 5000);
+        if (r == null) return "?";
+        for (String ln : r.split("\n")) {
+            if (ln.contains("URL_Proxy")) return ln.trim();
+        }
+        return r.replace("\r", "").trim();
+    }
+
     /** Scrie URL_Proxy pe unitate; gol = sterge proxy-ul (browserul cere direct). */
     static String applyProxy(Context c, StringBuilder log) {
         String v = proxyValue(c);

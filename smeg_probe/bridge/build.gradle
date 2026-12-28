@@ -7,8 +7,8 @@ android {
         applicationId 'ro.smegbridge'
         minSdk 26
         targetSdk 34
-        versionCode 184
-        versionName '10.93-bridge'
+        versionCode 185
+        versionName '10.94-bridge'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

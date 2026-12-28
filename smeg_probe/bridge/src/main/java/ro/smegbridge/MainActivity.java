@@ -1193,20 +1193,23 @@ public class MainActivity extends Activity {
         box.addView(button("Fara proxy (gol)", false, () -> {
             PageDeploy.setProxyMode(this, "none", null);
             refresh.run();
-            toast("Proxy: fara (gol)");
+            toast("Proxy: fara (gol) - scriu pe unitate...");
+            applyProxyNow();
             if (holder[0] != null) holder[0].dismiss();
         }), lp(0, 8));
         box.addView(button("ESP: 192.168.0.2:8080", false, () -> {
             PageDeploy.setProxyMode(this, "esp", null);
             refresh.run();
-            toast("Proxy: 192.168.0.2:8080");
+            toast("Proxy: 192.168.0.2:8080 - scriu pe unitate...");
+            applyProxyNow();
             if (holder[0] != null) holder[0].dismiss();
         }), lp(0, 8));
         String panNow = Net.panIp();
         box.addView(button("PAN telefon: " + (panNow == null ? "(fara PAN)" : panNow + ":8080"), false, () -> {
             PageDeploy.setProxyMode(this, "pan", null);
             refresh.run();
-            toast("Proxy: " + PageDeploy.proxyValue(this));
+            toast("Proxy: " + PageDeploy.proxyValue(this) + " - scriu pe unitate...");
+            applyProxyNow();
             if (holder[0] != null) holder[0].dismiss();
         }), lp(0, 8));
         box.addView(label("Personalizat (IP:port sau gol):", 11, MUTED, false), lp(0, 10));
@@ -1216,13 +1219,35 @@ public class MainActivity extends Activity {
         box.addView(button("Salveaza personalizat", true, () -> {
             PageDeploy.setProxyMode(this, "custom", e.getText().toString());
             refresh.run();
-            toast("Proxy: " + PageDeploy.proxyLabel(this));
+            toast("Proxy: " + PageDeploy.proxyLabel(this) + " - scriu pe unitate...");
+            applyProxyNow();
             if (holder[0] != null) holder[0].dismiss();
+        }), lp(0, 8));
+        box.addView(button("Citeste proxy de pe unitate", false, () -> {
+            new Thread(() -> {
+                String r;
+                try { r = "Pe unitate: " + PageDeploy.readProxy(getApplicationContext()); }
+                catch (Exception ex) { r = "Eroare citire: " + ex; }
+                pageLogClear("Verific URL_Proxy pe unitate...\n" + r + "\n");
+                ui.post(() -> toast(r));
+            }, "page-proxy-read").start();
         }), lp(0, 8));
         box.addView(button("Anuleaza", false, () -> { if (holder[0] != null) holder[0].dismiss(); }), lp(0, 4));
         Dialog d = darkDialog("Proxy unitate", box);
         holder[0] = d;
         d.show();
+    }
+
+    private void applyProxyNow() {
+        pageLogClear("Aplic proxy-ul pe unitate...\n");
+        new Thread(() -> {
+            StringBuilder lg = new StringBuilder();
+            try {
+                lg.append("Aplic proxy-ul pe unitate...\n");
+                PageDeploy.applyProxy(getApplicationContext(), lg);
+            } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
+            pageLogAppend(lg.toString());
+        }, "page-proxy").start();
     }
 
     private void pageTelnetDialog() {

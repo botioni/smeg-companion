@@ -565,6 +565,25 @@ static esp_err_t h_status(httpd_req_t *req)
     return send_json(req, o);
 }
 
+// comenzi de navigare: pagina le confirma cu /api/ack?id=; Bridge le retrimite prin BLE
+// pana le primeste ack-ul lui, asa ca le filtrăm aici dupa id.
+static uint32_t s_acked[32];
+static int s_acked_n;
+static bool was_acked(int id)
+{
+    for (int i = 0; i < s_acked_n; i++) if ((int)s_acked[i] == id) return true;
+    return false;
+}
+static void mark_acked(int id)
+{
+    if (id < 0 || was_acked(id)) return;
+    if (s_acked_n >= (int)(sizeof s_acked / sizeof s_acked[0])) {
+        memmove(s_acked, s_acked + 1, sizeof(s_acked) - sizeof(s_acked[0]));
+        s_acked_n = (int)(sizeof s_acked / sizeof s_acked[0]) - 1;
+    }
+    s_acked[s_acked_n++] = (uint32_t)id;
+}
+
 static esp_err_t h_notifications(httpd_req_t *req)
 {
     cJSON *r = ble_root();
@@ -576,8 +595,29 @@ static esp_err_t h_notifications(httpd_req_t *req)
     copy_item(o, n, "enabled"); copy_item(o, n, "v"); copy_item(o, n, "count"); copy_item(o, n, "ls");
     cJSON *ls = cJSON_GetObjectItem(n, "ls");
     if (last >= 0 && ls && ls->valueint > last && from_unit(req)) copy_item(o, n, "nw");
+    if (from_unit(req)) {
+        cJSON *cmds = cJSON_GetObjectItem(r, "cmds");
+        if (cmds && cJSON_IsArray(cmds)) {
+            cJSON *arr = cJSON_CreateArray();
+            cJSON *it;
+            cJSON_ArrayForEach(it, cmds) {
+                cJSON *v = cJSON_GetObjectItem(it, "id");
+                if (v && cJSON_IsNumber(v) && !was_acked(v->valueint))
+                    cJSON_AddItemToArray(arr, cJSON_Duplicate(it, true));
+            }
+            cJSON_AddItemToObject(o, "cmd", arr);
+        }
+    }
     cJSON_Delete(r);
     return send_json(req, o);
+}
+
+static esp_err_t h_ack(httpd_req_t *req)
+{
+    log_req(req);
+    int id = query_int(req, "id", -1);
+    if (id >= 0) mark_acked(id);
+    return send_json(req, cJSON_CreateObject());
 }
 
 // lista: deocamdata doar primele 5 (cat trimite Bridge prin BLE)
@@ -654,6 +694,7 @@ static void web_start(void)
         { .uri = "/api/notifications", .method = HTTP_GET, .handler = h_notifications },
         { .uri = "/api/notifs",        .method = HTTP_GET, .handler = h_notifs },
         { .uri = "/api/notif",         .method = HTTP_GET, .handler = h_notif },
+        { .uri = "/api/ack",           .method = HTTP_GET, .handler = h_ack },
         { .uri = "/api/pageinfo",      .method = HTTP_GET, .handler = h_pageinfo },
         { .uri = "/resources.json",    .method = HTTP_GET, .handler = h_res },
         { .uri = "/api/phone",         .method = HTTP_GET, .handler = h_phone },

@@ -1019,16 +1019,26 @@ static esp_err_t send_json_text(httpd_req_t *req, const char *s)
     char q[160], cb[24] = "";
     if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "cb", cb, sizeof cb);
     if (cb[0] && jsonp_allowed(req, cb)) {
-        cJSON *str = cJSON_CreateString(s ? s : "{}");
-        char *quoted = str ? cJSON_PrintUnformatted(str) : NULL;
-        cJSON_Delete(str);
-        if (!quoted) return httpd_resp_send_500(req);
         httpd_resp_set_type(req, "application/javascript; charset=utf-8");
         httpd_resp_sendstr_chunk(req, cb);
-        httpd_resp_sendstr_chunk(req, "(");
-        httpd_resp_sendstr_chunk(req, quoted);
-        httpd_resp_sendstr_chunk(req, ");");
-        cJSON_free(quoted);
+        httpd_resp_sendstr_chunk(req, "(\"");
+        const unsigned char *p = (const unsigned char *)(s ? s : "{}");
+        char buf[256];
+        int o = 0;
+        for (;; p++) {
+            unsigned char c = *p;
+            if (c == 0 || o > 240) {
+                if (o) { buf[o] = 0; httpd_resp_sendstr_chunk(req, buf); o = 0; }
+                if (c == 0) break;
+            }
+            if (c == '"' || c == '\\') { buf[o++] = '\\'; buf[o++] = (char)c; }
+            else if (c == '\n') { buf[o++] = '\\'; buf[o++] = 'n'; }
+            else if (c == '\r') { buf[o++] = '\\'; buf[o++] = 'r'; }
+            else if (c == '\t') { buf[o++] = '\\'; buf[o++] = 't'; }
+            else if (c < 0x20) { }
+            else buf[o++] = (char)c;
+        }
+        httpd_resp_sendstr_chunk(req, "\");");
         return httpd_resp_sendstr_chunk(req, NULL);
     }
     return httpd_resp_sendstr(req, s ? s : "{}");

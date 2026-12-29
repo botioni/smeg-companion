@@ -171,6 +171,17 @@ public class MainActivity extends Activity {
         });
         root.addView(autoSrc);
 
+        android.widget.Switch autoScr = new android.widget.Switch(this);
+        autoScr.setText("Auto ecran Internet (psakey) dupa conectare (~30s, asteapta pornirea unitatii)");
+        autoScr.setTextColor(TEXT);
+        autoScr.setTextSize(13);
+        autoScr.setChecked(Bt.prefs(this).getBoolean("auto_bt_screen", true));
+        autoScr.setOnCheckedChangeListener((btn, on) -> {
+            Bt.prefs(this).edit().putBoolean("auto_bt_screen", on).apply();
+            toast(on ? "Auto ecran Internet: PORNIT (dupa ~30s de la conectare)" : "Auto ecran Internet: OPRIT");
+        });
+        root.addView(autoScr);
+
         android.widget.Switch shSw = new android.widget.Switch(this);
         shSw.setText("Acces shell prin API (/api/sh)");
         shSw.setTextColor(TEXT);
@@ -218,6 +229,7 @@ public class MainActivity extends Activity {
         });
         root.addView(usbSw, lp(0, 4));
         root.addView(button("Sursa audio: Bluetooth (unitate)", true, this::switchSourceBt), lp(6, 4));
+        root.addView(button("Ecran unitate: Internet (psakey)", true, this::switchScreenInternet), lp(0, 4));
         root.addView(button("Muzica pe card (WiFi)", true, this::pickMusic), lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
         root.addView(button("Pagina unitate: scrie in ESP + instaleaza (WiFi)", true, this::showPageDialog), lp(6, 16));
@@ -633,6 +645,21 @@ public class MainActivity extends Activity {
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    private void switchScreenInternet() {
+        toast("Comut ecranul unitatii pe Internet (psakey)...");
+        new Thread(() -> {
+            String out;
+            try { out = PageDeploy.switchScreenInternet(this); }
+            catch (Exception e) { out = "Eroare: " + e; }
+            final String msg = out;
+            ui.post(() -> new AlertDialog.Builder(this)
+                    .setTitle("Ecran unitate - Internet (psakey)")
+                    .setMessage(msg)
+                    .setPositiveButton("OK", null)
+                    .show());
+        }, "screen-inet").start();
+    }
 
     private void switchSourceBt() {
         toast("Comut sursa audio pe Bluetooth...");

@@ -48,31 +48,55 @@ public class BridgeService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         PortalServer.start(this);
         if (intent != null && intent.getBooleanExtra("auto_src", false)
-                && Bt.prefs(this).getBoolean("auto_bt_source", true)) {
-            startAutoSource();
+                && (Bt.prefs(this).getBoolean("auto_bt_source", true)
+                    || Bt.prefs(this).getBoolean("auto_bt_screen", true))) {
+            startAutoTasks();
         }
         return START_STICKY;
     }
 
-    /** Dupa conectarea Bluetooth: asteapta sa porneasca unitatea, apoi comuta sursa pe Bluetooth. */
-    private synchronized void startAutoSource() {
+    /** Dupa conectarea Bluetooth: asteapta pornirea unitatii, apoi sursa BT + ecranul Internet (psakey). */
+    private synchronized void startAutoTasks() {
         if (autoSrcThread != null && autoSrcThread.isAlive()) return;
         autoSrcThread = new Thread(() -> {
-            android.util.Log.i("SmegBridge", "auto-src: astept pornirea unitatii...");
+            final long connAt = System.currentTimeMillis();
+            android.util.Log.i("SmegBridge", "auto: astept pornirea unitatii...");
             try { Thread.sleep(10000); } catch (InterruptedException ignored) { return; }
-            for (int i = 0; i < 10; i++) {
-                if (!Bt.prefs(this).getBoolean("auto_bt_source", true)) return;
-                try {
-                    String r = PageDeploy.switchSourceBt(getApplicationContext());
-                    android.util.Log.i("SmegBridge", "auto-src incercare " + (i + 1) + ": "
-                            + r.replace('\n', ' '));
-                    if (r.contains("Bluetooth OK")) return;
-                } catch (Exception e) {
-                    android.util.Log.w("SmegBridge", "auto-src: " + e);
+            boolean srcOn = Bt.prefs(this).getBoolean("auto_bt_source", true);
+            boolean scrOn = Bt.prefs(this).getBoolean("auto_bt_screen", true);
+            if (srcOn) {
+                for (int i = 0; i < 10; i++) {
+                    if (!Bt.prefs(this).getBoolean("auto_bt_source", true)) break;
+                    try {
+                        String r = PageDeploy.switchSourceBt(getApplicationContext());
+                        android.util.Log.i("SmegBridge", "auto-src incercare " + (i + 1) + ": "
+                                + r.replace('\n', ' '));
+                        if (r.contains("Bluetooth OK")) break;
+                    } catch (Exception e) {
+                        android.util.Log.w("SmegBridge", "auto-src: " + e);
+                    }
+                    try { Thread.sleep(5000); } catch (InterruptedException ignored) { return; }
                 }
-                try { Thread.sleep(5000); } catch (InterruptedException ignored) { return; }
             }
-        }, "auto-src");
+            if (scrOn) {
+                long wait = 30000L - (System.currentTimeMillis() - connAt);
+                if (wait > 0) {
+                    try { Thread.sleep(wait); } catch (InterruptedException ignored) { return; }
+                }
+                for (int i = 0; i < 10; i++) {
+                    if (!Bt.prefs(this).getBoolean("auto_bt_screen", true)) return;
+                    try {
+                        String r = PageDeploy.switchScreenInternet(getApplicationContext());
+                        android.util.Log.i("SmegBridge", "auto-screen incercare " + (i + 1) + ": "
+                                + r.replace('\n', ' '));
+                        if (r.contains("trimisa - OK")) return;
+                    } catch (Exception e) {
+                        android.util.Log.w("SmegBridge", "auto-screen: " + e);
+                    }
+                    try { Thread.sleep(4000); } catch (InterruptedException ignored) { return; }
+                }
+            }
+        }, "auto-tasks");
         autoSrcThread.start();
     }
 

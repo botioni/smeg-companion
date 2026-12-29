@@ -212,6 +212,36 @@ final class PageDeploy {
         return log.toString().trim();
     }
 
+    /** Comuta ecranul unitatii pe aplicatia Internet (butonul fizic F / psakey) prin C_BCM_KIM::SendKeyEventNoAutoRepeat. */
+    static String switchScreenInternet(Context c) {
+        StringBuilder log = new StringBuilder();
+        try {
+            if (unitIp(c).isEmpty() && !onEspAp(c)) {
+                String pan = UnitAddr.panIp();
+                if (pan != null) {
+                    String f = UnitAddr.findUnit(pan, 23);
+                    if (f != null) Bt.prefs(c).edit().putString("unit_ip", f).apply();
+                }
+            }
+            int kim = readWord(c, 0x03668fc8L, 4000);
+            log.append("C_BCM_KIM = 0x").append(String.format("%08x", kim)).append("\n");
+            if (kim == 0 || (kim >>> 24) != 0x03) {
+                log.append("Instanta C_BCM_KIM invalida (unitatea nu raspunde sau nu e pe Bluetooth)\n");
+                return log.toString().trim();
+            }
+            String task = "tKF" + (System.currentTimeMillis() % 100000);
+            String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x014d6dc0,0x"
+                    + String.format("%08x", kim) + ",0x64ca,0x46,0)";
+            log.append("cmd: ").append(cmd).append("\n");
+            String r = runUnit(c, cmd, 4000);
+            log.append("exec: ").append(shortOut(r)).append("\n");
+            log.append("Tasta F (Internet/psakey) trimisa - OK\n");
+        } catch (Exception e) {
+            log.append("Eroare: ").append(e).append("\n");
+        }
+        return log.toString().trim();
+    }
+
     private static String shortOut(String s) {
         if (s == null) return "";
         s = s.replace("\r", "").trim();

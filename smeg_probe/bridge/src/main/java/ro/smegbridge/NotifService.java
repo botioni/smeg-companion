@@ -258,7 +258,7 @@ public class NotifService extends NotificationListenerService {
                         j.remove("lines");
                         j.put("text", cut(it.text, 180, false));
                         js = j.toString();
-                        if (sb.length() + js.length() + 1 > 6000) break;
+                        if (sb.length() + js.length() + 1 > 5200) break;   // incape in zona nfull de pe ESP (~5.3 KB)
                     }
                     if (added > 0) sb.append(',');
                     sb.append(js);

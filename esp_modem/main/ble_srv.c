@@ -42,7 +42,9 @@ static uint8_t s_own_addr_type;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static char s_rx_buf[RX_BUF_MAX];
 static size_t s_rx_len;
-#define LATEST_MAIN_MAX 4200
+// JSON-ul principal (battery/notif/list 5/cmds) ~1.5 KB; restul din s_latest e pentru nfull
+// (Bridge trimite pana la ~5 KB notificari complete; inainte 4200 lasa doar 3992 B => trunchiere)
+#define LATEST_MAIN_MAX 2800
 static char s_latest[RX_BUF_MAX];
 static size_t s_latest_len;
 static size_t s_nf_len;

@@ -303,7 +303,7 @@ static void build_status_json(char *js, size_t jsz)
     for (int i = 0; i < 6; i++) {
         used = strlen(js);
         jesc(je, sizeof je, ls[i]);
-        snprintf(js + used, jsz - used, "%s\"%s\"", i ? "," : "", je);
+        snprintf(js + used, jsz - used, ",\"%s\"", je);
     }
     used = strlen(js);
     snprintf(js + used, jsz - used, "]}");

@@ -190,10 +190,10 @@ public class MainActivity extends Activity {
         usbSw.setText("Cheie PSA 243a:0001 (OFF = SMEG Composite)");
         usbSw.setTextColor(TEXT);
         usbSw.setTextSize(13);
-        usbSw.setChecked(!Bt.prefs(this).getBoolean("esp_usb_test", true));
+        usbSw.setChecked(!Bt.prefs(this).getBoolean("esp_usb_test2", false));
         usbSw.setOnCheckedChangeListener((btn, on) -> {
             boolean test = !on;
-            Bt.prefs(this).edit().putBoolean("esp_usb_test", test).apply();
+            Bt.prefs(this).edit().putBoolean("esp_usb_test2", test).apply();
             PortalServer.sendUsbMode(test ? 1 : 0);
             toast(on ? "USB: CHEIE PSA normal - ESP reporneste (~3s)"
                      : "USB: SMEG Composite (implicit) - ESP reporneste (~3s)");
@@ -203,9 +203,9 @@ public class MainActivity extends Activity {
         usbIadSw.setText("USB composite IAD 0xEF (Windows) - OFF implicit");
         usbIadSw.setTextColor(TEXT);
         usbIadSw.setTextSize(13);
-        usbIadSw.setChecked(Bt.prefs(this).getBoolean("esp_usb_iad", false));
+        usbIadSw.setChecked(Bt.prefs(this).getBoolean("esp_usb_iad2", false));
         usbIadSw.setOnCheckedChangeListener((btn, on) -> {
-            Bt.prefs(this).edit().putBoolean("esp_usb_iad", on).apply();
+            Bt.prefs(this).edit().putBoolean("esp_usb_iad2", on).apply();
             PortalServer.sendUsbIad(on ? 1 : 0);
             toast(on ? "USB: composite IAD 0xEF (Windows) - ESP reporneste (~3s)"
                      : "USB: descriptori normali - ESP reporneste (~3s)");

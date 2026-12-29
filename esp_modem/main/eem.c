@@ -37,7 +37,7 @@ static const char *TAG = "eem";
 #define FRAME_MAX    1514
 
 // ---------------- descriptori ----------------
-static int s_usb_test = 1;
+static int s_usb_test = 0;
 static int s_usb_iad = 0;   // 1 = composite MISC/IAD (bDeviceClass 0xEF/0x02/0x01 + IAD); implicit OFF
 
 int eem_usb_test_mode(void) { return s_usb_test; }
@@ -47,7 +47,7 @@ void eem_set_usb_test_mode(int test)
     s_usb_test = test ? 1 : 0;
     nvs_handle_t h;
     if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "usb_test", (uint8_t)s_usb_test);
+        nvs_set_u8(h, "usb_mode", (uint8_t)s_usb_test);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -55,10 +55,12 @@ void eem_set_usb_test_mode(int test)
 
 static void usb_test_load(void)
 {
-    uint8_t v = 1;
+    // cheie noua: implicit 0 = PSA key normal (243a:0001), care merge in masina (inclusiv MSC)
+    // 1 = SMEG Composite generic VID (1d6b:0104), doar la cerere din Bridge
+    uint8_t v = 0;
     nvs_handle_t h;
     if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, "usb_test", &v) != ESP_OK) v = 1;
+        if (nvs_get_u8(h, "usb_mode", &v) != ESP_OK) v = 0;
         nvs_close(h);
     }
     s_usb_test = v ? 1 : 0;
@@ -71,7 +73,7 @@ void eem_set_usb_iad(int on)
     s_usb_iad = on ? 1 : 0;
     nvs_handle_t h;
     if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "usb_iad", (uint8_t)s_usb_iad);
+        nvs_set_u8(h, "usb_iad2", (uint8_t)s_usb_iad);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -79,10 +81,11 @@ void eem_set_usb_iad(int on)
 
 static void usb_iad_load(void)
 {
+    // cheie noua: vechea valoare (posibil lasata ON din teste Windows) e ignorata => OFF dupa update
     uint8_t v = 0;
     nvs_handle_t h;
     if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "usb_iad", &v);
+        if (nvs_get_u8(h, "usb_iad2", &v) != ESP_OK) v = 0;
         nvs_close(h);
     }
     s_usb_iad = v ? 1 : 0;

@@ -452,7 +452,10 @@ static void screen_task(void *arg)
         }
         if (screen_on && lcd_ready) {
             lcd_clear(0x0000);
-            lcd_text(2, 2, eem_usb_test_mode() ? "SMEG USB3G TEST" : "SMEG USB3G", 0x07E0);
+            char title[32];
+            snprintf(title, sizeof title, "SMEG USB3G%s%s", eem_usb_test_mode() ? " TEST" : "",
+                     eem_usb_iad_mode() ? " IAD" : "");
+            lcd_text(2, 2, title, 0x07E0);
 #if SMEG_USB_EEM
             snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "MOUNT" : "WAIT");
             eem_status_line(l2, sizeof l2);

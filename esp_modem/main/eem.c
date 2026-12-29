@@ -16,6 +16,9 @@
 #include "lwip/sockets.h"
 #include "esp_timer.h"
 #include "nvs.h"
+#include "driver/sdmmc_host.h"
+#include "driver/sdmmc_types.h"
+#include "sdmmc_cmd.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tusb.h"
@@ -288,11 +291,66 @@ static void d_reset(uint8_t rhport)
     s_mounted = false;
 }
 
-// ---------------- stick gol (bulk-only, fara mediu) ----------------
+// ---------------- MSC: card SD real (SDMMC) ----------------
 static uint8_t s_cbw[64] TU_ATTR_ALIGNED(4);
 static uint8_t s_msc_data[512] TU_ATTR_ALIGNED(4);
 static uint8_t s_csw[13] TU_ATTR_ALIGNED(4);
 static uint8_t s_sense_key, s_asc;
+static uint8_t s_msc_state;              // 0 CBW, 1 data IN, 2 data OUT, 3 CSW
+static uint8_t s_msc_status, s_msc_residue_set;
+static uint32_t s_msc_tag;
+static uint32_t s_msc_want, s_msc_total, s_msc_done, s_msc_residue;
+static uint32_t s_msc_lba, s_msc_blocks;
+static bool s_msc_is_read, s_msc_small;
+static bool s_sd_host_init, s_sd_tried;
+static int64_t s_sd_try_us;
+static sdmmc_card_t s_sd_card;
+static bool s_sd_ok;
+
+static uint32_t be32(const uint8_t *b) { return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3]; }
+
+static bool sd_ensure(void)
+{
+    if (s_sd_ok) return true;
+    int64_t now = esp_timer_get_time();
+    if (s_sd_tried && now - s_sd_try_us < 2000000) return false;
+    s_sd_tried = true;
+    s_sd_try_us = now;
+    if (!s_sd_host_init) {
+        sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+        host.max_freq_khz = 20000;
+        sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+        slot.clk = GPIO_NUM_12;
+        slot.cmd = GPIO_NUM_16;
+        slot.d0 = GPIO_NUM_14;
+        slot.d1 = GPIO_NUM_17;
+        slot.d2 = GPIO_NUM_21;
+        slot.d3 = GPIO_NUM_18;
+        slot.width = 4;
+        slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+        esp_err_t e = sdmmc_host_init();
+        if (e == ESP_OK) e = sdmmc_host_init_slot(SDMMC_HOST_SLOT_1, &slot);
+        if (e != ESP_OK) {
+            ESP_LOGW(TAG, "SD host init err %d", (int)e);
+            return false;
+        }
+        s_sd_host_init = true;
+    }
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.max_freq_khz = 20000;
+    esp_err_t e = sdmmc_card_init(&host, &s_sd_card);
+    if (e != ESP_OK) {
+        ESP_LOGW(TAG, "SD card init err %d", (int)e);
+        return false;
+    }
+    if (s_sd_card.csd.capacity <= 0) {
+        ESP_LOGW(TAG, "SD card fara capacitate");
+        return false;
+    }
+    s_sd_ok = true;
+    ESP_LOGI(TAG, "SD OK: %d sectoare x %d B", s_sd_card.csd.capacity, s_sd_card.csd.sector_size);
+    return true;
+}
 
 static void msc_wait_cbw(uint8_t rhport)
 {
@@ -301,51 +359,183 @@ static void msc_wait_cbw(uint8_t rhport)
 }
 static void msc_send_csw(uint8_t rhport)
 {
-    s_msc_state = 2;
+    uint32_t residue = s_msc_residue;
+    memcpy(s_csw, "USBS", 4);
+    s_csw[4] = (uint8_t)(s_msc_tag); s_csw[5] = (uint8_t)(s_msc_tag >> 8);
+    s_csw[6] = (uint8_t)(s_msc_tag >> 16); s_csw[7] = (uint8_t)(s_msc_tag >> 24);
+    s_csw[8] = (uint8_t)(residue); s_csw[9] = (uint8_t)(residue >> 8);
+    s_csw[10] = (uint8_t)(residue >> 16); s_csw[11] = (uint8_t)(residue >> 24);
+    s_csw[12] = s_msc_status;
+    s_msc_state = 3;
     usbd_edpt_xfer(rhport, s_msc_in, s_csw, sizeof s_csw, false);
 }
+
+static void msc_start_in(uint8_t rhport)
+{
+    if (s_msc_done >= s_msc_total) { msc_send_csw(rhport); return; }
+    uint32_t chunk;
+    if (s_msc_small) {
+        chunk = s_msc_total - s_msc_done;
+        if (chunk > 512) chunk = 512;
+        usbd_edpt_xfer(rhport, s_msc_in, s_msc_data + s_msc_done, (uint16_t)chunk, false);
+    } else {
+        uint32_t off = s_msc_done & 511;
+        if (off == 0) {
+            if (!s_sd_ok || s_msc_lba >= (uint32_t)s_sd_card.csd.capacity) {
+                s_msc_status = 1; s_sense_key = 5; s_asc = 0x21;
+                msc_send_csw(rhport); return;
+            }
+            esp_err_t e = sdmmc_read_sectors(&s_sd_card, s_msc_data, s_msc_lba, 1);
+            if (e != ESP_OK) {
+                ESP_LOGW(TAG, "SD read %u err %d", (unsigned)s_msc_lba, (int)e);
+                s_msc_status = 1; s_sense_key = 3; s_asc = 0x11;
+                msc_send_csw(rhport); return;
+            }
+        }
+        chunk = 512 - off;
+        if (chunk > s_msc_total - s_msc_done) chunk = s_msc_total - s_msc_done;
+        usbd_edpt_xfer(rhport, s_msc_in, s_msc_data + off, (uint16_t)chunk, false);
+    }
+}
+
+static void msc_start_out(uint8_t rhport)
+{
+    if (s_msc_done >= s_msc_total) { msc_send_csw(rhport); return; }
+    uint32_t chunk = s_msc_total - s_msc_done;
+    if (chunk > 512) chunk = 512;
+    usbd_edpt_xfer(rhport, s_msc_out, s_msc_data, (uint16_t)chunk, false);
+}
+
+static void msc_small_reply(uint8_t rhport, uint32_t have)
+{
+    uint32_t len = s_msc_want;
+    if (len > have) len = have;
+    if (len > 512) len = 512;
+    s_msc_small = true; s_msc_total = len; s_msc_done = 0;
+    s_msc_residue = s_msc_want > len ? s_msc_want - len : 0;
+    msc_start_in(rhport);
+}
+
 static void msc_command(uint8_t rhport, uint32_t n)
 {
     if (n < 31 || memcmp(s_cbw, "USBC", 4) != 0) { msc_wait_cbw(rhport); return; }
-    uint32_t want = s_cbw[8] | (s_cbw[9] << 8) | (s_cbw[10] << 16) | ((uint32_t)s_cbw[11] << 24);
+    s_msc_tag = s_cbw[4] | (s_cbw[5] << 8) | (s_cbw[6] << 16) | ((uint32_t)s_cbw[7] << 24);
+    s_msc_want = s_cbw[8] | (s_cbw[9] << 8) | (s_cbw[10] << 16) | ((uint32_t)s_cbw[11] << 24);
     bool dir_in = (s_cbw[12] & 0x80) != 0;
     uint8_t op = s_cbw[15], status = 0;
     uint32_t have = 0;
+    s_msc_status = 0; s_msc_residue = 0;
     memset(s_msc_data, 0, sizeof s_msc_data);
     switch (op) {
-    case 0x12:                                   // INQUIRY
-        s_msc_data[1] = 0x80;                    // amovibil
-        s_msc_data[2] = 0x02; s_msc_data[3] = 0x02; s_msc_data[4] = 31;
-        memcpy(s_msc_data + 8, "Linux   File-Stor Gadget0001", 28);
-        have = 36; break;
+    case 0x12: {                                 // INQUIRY
+        uint8_t evpd = s_cbw[16] & 1;
+        if (evpd) {
+            uint8_t page = s_cbw[17];
+            if (page == 0x00) { s_msc_data[1]=0; s_msc_data[3]=3; s_msc_data[4]=0x00; s_msc_data[5]=0x80; s_msc_data[6]=0x83; have=7; }
+            else if (page == 0x80) { const char *sn="0001"; s_msc_data[1]=0x80; s_msc_data[3]=(uint8_t)strlen(sn); memcpy(s_msc_data+4,sn,strlen(sn)); have=4+strlen(sn); }
+            else if (page == 0x83) { s_msc_data[1]=0x83; s_msc_data[3]=4; s_msc_data[4]=0x01; s_msc_data[5]=0x01; s_msc_data[6]=0x00; s_msc_data[7]=0x01; have=8; }
+            else { status = 1; s_sense_key=5; s_asc=0x24; }
+        } else {
+            s_msc_data[1] = 0x80;                // amovibil
+            s_msc_data[2] = 0x02; s_msc_data[3] = 0x02; s_msc_data[4] = 31;
+            memcpy(s_msc_data + 8, "SMEG    ", 8);
+            memcpy(s_msc_data + 16, "SD Card         ", 16);
+            memcpy(s_msc_data + 32, "0001", 4);
+            have = 36;
+        }
+        break;
+    }
     case 0x03:                                   // REQUEST SENSE
         s_msc_data[0] = 0x70; s_msc_data[2] = s_sense_key; s_msc_data[7] = 10; s_msc_data[12] = s_asc;
         s_sense_key = s_asc = 0;
         have = 18; break;
     case 0x1A: s_msc_data[0] = 3; have = 4; break;           // MODE SENSE(6)
-    case 0x1E: case 0x1B: break;                              // PREVENT REMOVAL, START STOP
-    case 0x00: case 0x23: case 0x25: case 0x28: case 0x2A:    // fara mediu
-        status = 1; s_sense_key = 0x02; s_asc = 0x3A; break;
-    default: status = 1; s_sense_key = 0x05; s_asc = 0x20; break;
+    case 0x5A: s_msc_data[1] = 6; have = 8; break;           // MODE SENSE(10)
+    case 0x1E: case 0x1B: case 0x2F: case 0x35: break;        // PREVENT ALLOW / START STOP / VERIFY / SYNC
+    case 0x00:                                   // TEST UNIT READY
+        if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; }
+        break;
+    case 0x25: {                                 // READ CAPACITY(10)
+        if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
+        uint32_t last = (uint32_t)s_sd_card.csd.capacity - 1;
+        s_msc_data[0] = last >> 24; s_msc_data[1] = last >> 16; s_msc_data[2] = last >> 8; s_msc_data[3] = last;
+        s_msc_data[4] = 0; s_msc_data[5] = 0; s_msc_data[6] = 0x02; s_msc_data[7] = 0;
+        have = 8; break;
     }
-    uint32_t len = want < sizeof s_msc_data ? want : sizeof s_msc_data;
-    if (dir_in && !status && have < len) len = have;
-    uint32_t residue = want - (have < want ? have : want);
-    memcpy(s_csw, "USBS", 4);
-    memcpy(s_csw + 4, s_cbw + 4, 4);             // tag
-    memcpy(s_csw + 8, &residue, 4);
-    s_csw[12] = status;
-    if (!want) { msc_send_csw(rhport); return; }
-    s_msc_state = 1;
-    usbd_edpt_xfer(rhport, dir_in ? s_msc_in : s_msc_out, s_msc_data, (uint16_t)len, false);
+    case 0x28: case 0xA8: {                      // READ(10)/(12)
+        if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
+        uint32_t lba = be32(s_cbw + 17);
+        uint32_t cnt = (op == 0x28) ? ((uint32_t)s_cbw[22] << 8 | s_cbw[23]) : be32(s_cbw + 21);
+        if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card.csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
+        uint32_t total = cnt * 512;
+        if (s_msc_want && s_msc_want < total) total = s_msc_want;
+        s_msc_small = false; s_msc_is_read = true; s_msc_lba = lba; s_msc_blocks = cnt;
+        s_msc_total = total; s_msc_done = 0;
+        s_msc_residue = s_msc_want > total ? s_msc_want - total : 0;
+        if (s_msc_total == 0) { msc_send_csw(rhport); return; }
+        msc_start_in(rhport); return;
+    }
+    case 0x2A: case 0xAA: {                      // WRITE(10)/(12)
+        if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
+        if (!dir_in) {
+            uint32_t lba = be32(s_cbw + 17);
+            uint32_t cnt = (op == 0x2A) ? ((uint32_t)s_cbw[22] << 8 | s_cbw[23]) : be32(s_cbw + 21);
+            if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card.csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
+            uint32_t total = cnt * 512;
+            if (s_msc_want < total) total = s_msc_want;
+            s_msc_small = false; s_msc_is_read = false; s_msc_lba = lba; s_msc_blocks = cnt;
+            s_msc_total = total; s_msc_done = 0; s_msc_residue = 0;
+            if (s_msc_total == 0) { msc_send_csw(rhport); return; }
+            msc_start_out(rhport); return;
+        }
+        status = 1; s_sense_key = 5; s_asc = 0x24; break;
+    }
+    default:
+        status = 1; s_sense_key = 5; s_asc = 0x20; break;
+    }
+    if (status) {
+        s_msc_status = status;
+        s_msc_total = 0; s_msc_done = 0;
+        s_msc_residue = s_msc_want;
+        msc_send_csw(rhport);
+        return;
+    }
+    if (s_msc_want == 0 || have == 0) {
+        s_msc_total = 0; s_msc_done = 0; s_msc_residue = 0;
+        if (!dir_in && s_msc_want > 0) {
+            // comanda fara date dar host trimite date: primim si aruncam
+            s_msc_small = false; s_msc_is_read = false; s_msc_total = s_msc_want; s_msc_done = 0;
+            msc_start_out(rhport); return;
+        }
+        msc_send_csw(rhport);
+        return;
+    }
+    if (dir_in) { msc_small_reply(rhport, have); return; }
+    s_msc_total = 0; s_msc_done = 0; s_msc_residue = s_msc_want;
+    msc_send_csw(rhport);
 }
+
 static void msc_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
 {
     if (s_msc_state == 0 && ep == s_msc_out) {
         if (res == XFER_RESULT_SUCCESS) msc_command(rhport, n); else msc_wait_cbw(rhport);
-    } else if (s_msc_state == 1) {
-        msc_send_csw(rhport);
-    } else if (s_msc_state == 2 && ep == s_msc_in) {
+    } else if (s_msc_state == 1 && ep == s_msc_in) {
+        if (res != XFER_RESULT_SUCCESS) { s_msc_status = 1; s_msc_residue = s_msc_want; msc_send_csw(rhport); return; }
+        s_msc_done += n;
+        if (!s_msc_small && (s_msc_done & 511) == 0 && s_msc_done < s_msc_total) s_msc_lba++;
+        if (s_msc_done < s_msc_total) msc_start_in(rhport); else msc_send_csw(rhport);
+    } else if (s_msc_state == 2 && ep == s_msc_out) {
+        if (res != XFER_RESULT_SUCCESS) { s_msc_status = 1; s_msc_residue = s_msc_want; msc_send_csw(rhport); return; }
+        if (!s_msc_small) {
+            // write block (n poate fi <512 doar daca host a trimis scurt)
+            if (s_msc_lba >= (uint32_t)s_sd_card.csd.capacity) { s_msc_status = 1; s_sense_key = 5; s_asc = 0x21; msc_send_csw(rhport); return; }
+            esp_err_t e = sdmmc_write_sectors(&s_sd_card, s_msc_data, s_msc_lba, 1);
+            if (e != ESP_OK) { ESP_LOGW(TAG, "SD write %u err %d", (unsigned)s_msc_lba, (int)e); s_msc_status = 1; s_sense_key = 3; s_asc = 0x0C; msc_send_csw(rhport); return; }
+            s_msc_lba++;
+        }
+        s_msc_done += n;
+        if (s_msc_done < s_msc_total) msc_start_out(rhport); else msc_send_csw(rhport);
+    } else if (s_msc_state == 3 && ep == s_msc_in) {
         msc_wait_cbw(rhport);
     }
 }

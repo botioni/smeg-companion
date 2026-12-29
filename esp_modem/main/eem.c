@@ -38,6 +38,7 @@ static const char *TAG = "eem";
 
 // ---------------- descriptori ----------------
 static int s_usb_test = 1;
+static int s_usb_iad = 0;   // 1 = composite MISC/IAD (bDeviceClass 0xEF/0x02/0x01 + IAD); implicit OFF
 
 int eem_usb_test_mode(void) { return s_usb_test; }
 
@@ -61,6 +62,30 @@ static void usb_test_load(void)
         nvs_close(h);
     }
     s_usb_test = v ? 1 : 0;
+}
+
+int eem_usb_iad_mode(void) { return s_usb_iad; }
+
+void eem_set_usb_iad(int on)
+{
+    s_usb_iad = on ? 1 : 0;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "usb_iad", (uint8_t)s_usb_iad);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void usb_iad_load(void)
+{
+    uint8_t v = 0;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "usb_iad", &v);
+        nvs_close(h);
+    }
+    s_usb_iad = v ? 1 : 0;
 }
 
 static const tusb_desc_device_t s_dev_desc = {
@@ -114,6 +139,57 @@ static const uint8_t s_cfg_desc[CFG_LEN] = {
     7, TUSB_DESC_ENDPOINT, EP_MSC_IN,  TUSB_XFER_BULK, 64, 0, 0,
     7, TUSB_DESC_ENDPOINT, EP_MSC_OUT, TUSB_XFER_BULK, 64, 0, 0,
     // interfata EEM: clasa 2 (CDC), subclasa 0x0C (EEM), protocol 0x07 (EEM)
+    9, TUSB_DESC_INTERFACE, 1, 0, 2, 0x02, 0x0C, 0x07, 0,
+    7, TUSB_DESC_ENDPOINT, EP_EEM_IN,  TUSB_XFER_BULK, 64, 0, 0,
+    7, TUSB_DESC_ENDPOINT, EP_EEM_OUT, TUSB_XFER_BULK, 64, 0, 0,
+};
+
+// Varianta composite "MISC/IAD" (ca exemplul TinyUSB cdc_msc): device class 0xEF/0x02/0x01
+// + un IAD inainte de fiecare interfata. Se foloseste doar cand s_usb_iad=1 (implicit OFF).
+static const tusb_desc_device_t s_dev_desc_iad = {
+    .bLength = sizeof(tusb_desc_device_t),
+    .bDescriptorType = TUSB_DESC_DEVICE,
+    .bcdUSB = 0x0200,
+    .bDeviceClass = 0xEF,
+    .bDeviceSubClass = 0x02,
+    .bDeviceProtocol = 0x01,
+    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
+    .idVendor = 0x243a,
+    .idProduct = 0x0001,
+    .bcdDevice = 0x0226,
+    .iManufacturer = 0x01,
+    .iProduct = 0x02,
+    .iSerialNumber = 0x03,
+    .bNumConfigurations = 0x01,
+};
+
+static const tusb_desc_device_t s_dev_desc_test_iad = {
+    .bLength = sizeof(tusb_desc_device_t),
+    .bDescriptorType = TUSB_DESC_DEVICE,
+    .bcdUSB = 0x0200,
+    .bDeviceClass = 0xEF,
+    .bDeviceSubClass = 0x02,
+    .bDeviceProtocol = 0x01,
+    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
+    .idVendor = 0x1d6b,
+    .idProduct = 0x0104,
+    .bcdDevice = 0x0100,
+    .iManufacturer = 0x01,
+    .iProduct = 0x02,
+    .iSerialNumber = 0x03,
+    .bNumConfigurations = 0x01,
+};
+
+#define CFG_LEN_IAD (9 + (8 + 9 + 7 + 7) + (8 + 9 + 7 + 7))
+static const uint8_t s_cfg_desc_iad[CFG_LEN_IAD] = {
+    TUD_CONFIG_DESCRIPTOR(1, 2, 0, CFG_LEN_IAD, 0x80, 500),
+    // IAD + interfata 0: Mass Storage (o singura interfata)
+    8, TUSB_DESC_INTERFACE_ASSOCIATION, 0, 1, 0x08, 0x06, 0x50, 0,
+    9, TUSB_DESC_INTERFACE, 0, 0, 2, 0x08, 0x06, 0x50, 0,
+    7, TUSB_DESC_ENDPOINT, EP_MSC_IN,  TUSB_XFER_BULK, 64, 0, 0,
+    7, TUSB_DESC_ENDPOINT, EP_MSC_OUT, TUSB_XFER_BULK, 64, 0, 0,
+    // IAD + interfata 1: CDC-EEM (o singura interfata)
+    8, TUSB_DESC_INTERFACE_ASSOCIATION, 1, 1, 0x02, 0x0C, 0x07, 0,
     9, TUSB_DESC_INTERFACE, 1, 0, 2, 0x02, 0x0C, 0x07, 0,
     7, TUSB_DESC_ENDPOINT, EP_EEM_IN,  TUSB_XFER_BULK, 64, 0, 0,
     7, TUSB_DESC_ENDPOINT, EP_EEM_OUT, TUSB_XFER_BULK, 64, 0, 0,
@@ -1089,17 +1165,20 @@ void eem_start(void)
     ESP_LOGI(TAG, "netif EEM ip=" IPSTR " mask=" IPSTR " gw=" IPSTR, IP2STR(&ipi.ip), IP2STR(&ipi.netmask), IP2STR(&ipi.gw));
 
     usb_test_load();
+    usb_iad_load();
     tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
-    tusb_cfg.descriptor.device = s_usb_test ? &s_dev_desc_test : &s_dev_desc;
+    if (s_usb_iad) tusb_cfg.descriptor.device = s_usb_test ? &s_dev_desc_test_iad : &s_dev_desc_iad;
+    else           tusb_cfg.descriptor.device = s_usb_test ? &s_dev_desc_test : &s_dev_desc;
     tusb_cfg.descriptor.string = s_usb_test ? s_strings_test : s_strings;
     tusb_cfg.descriptor.string_count = sizeof s_strings / sizeof s_strings[0];
-    tusb_cfg.descriptor.full_speed_config = s_cfg_desc;
+    tusb_cfg.descriptor.full_speed_config = s_usb_iad ? s_cfg_desc_iad : s_cfg_desc;
     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
     web_start();
     const esp_timer_create_args_t ta = { .callback = stat_cb, .name = "eemstat" };
     esp_timer_handle_t th;
     if (esp_timer_create(&ta, &th) == ESP_OK) esp_timer_start_periodic(th, 10 * 1000000ULL);
-    ESP_LOGI(TAG, "EEM pornit: %s, IP 192.168.0.2/30", s_usb_test ? "TEST 1d6b:0104" : "243a:0001");
+    ESP_LOGI(TAG, "EEM pornit: %s%s, IP 192.168.0.2/30", s_usb_test ? "TEST 1d6b:0104" : "243a:0001",
+             s_usb_iad ? " + IAD 0xEF" : "");
 }
 
 int eem_mounted(void) { return s_mounted && tud_mounted(); }

@@ -199,6 +199,18 @@ public class MainActivity extends Activity {
                      : "USB: SMEG Composite (implicit) - ESP reporneste (~3s)");
         });
         root.addView(usbSw, lp(0, 4));
+        android.widget.Switch usbIadSw = new android.widget.Switch(this);
+        usbIadSw.setText("USB composite IAD 0xEF (Windows) - OFF implicit");
+        usbIadSw.setTextColor(TEXT);
+        usbIadSw.setTextSize(13);
+        usbIadSw.setChecked(Bt.prefs(this).getBoolean("esp_usb_iad", false));
+        usbIadSw.setOnCheckedChangeListener((btn, on) -> {
+            Bt.prefs(this).edit().putBoolean("esp_usb_iad", on).apply();
+            PortalServer.sendUsbIad(on ? 1 : 0);
+            toast(on ? "USB: composite IAD 0xEF (Windows) - ESP reporneste (~3s)"
+                     : "USB: descriptori normali - ESP reporneste (~3s)");
+        });
+        root.addView(usbIadSw, lp(0, 4));
         root.addView(button("Muzica pe card (WiFi)", true, this::pickMusic), lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
         root.addView(button("Pagina unitate: scrie in ESP + instaleaza (WiFi)", true, this::showPageDialog), lp(6, 16));

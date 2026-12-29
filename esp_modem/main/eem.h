@@ -11,6 +11,8 @@ void eem_status_line(char *out, size_t n);
 void eem_stats(uint32_t *rx, uint32_t *tx, uint32_t *echo, uint32_t *http);
 int  eem_usb_test_mode(void);
 void eem_set_usb_test_mode(int test);
+int  eem_usb_iad_mode(void);
+void eem_set_usb_iad(int on);
 void eem_sd_init(void);
 void eem_sd_lock(void);
 void eem_sd_unlock(void);

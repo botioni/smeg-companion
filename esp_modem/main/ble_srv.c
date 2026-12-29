@@ -100,6 +100,19 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                         }
                     }
                 }
+                const char *ip = strstr(s_rx_buf, "\"usbiad\":");
+                if (ip) {
+                    ip += 9;
+                    while (*ip == ' ') ip++;
+                    if (*ip == '1' || *ip == '0') {
+                        int want = (*ip == '1');
+                        if (eem_usb_iad_mode() != want) {
+                            eem_set_usb_iad(want);
+                            ESP_LOGW(TAG, "USB IAD schimbat -> %s, reboot", want ? "ON (0xEF+IAD)" : "OFF");
+                            wifi_cfg_reboot_later();
+                        }
+                    }
+                }
                 if (depth_ok(s_rx_buf)) store_latest(s_rx_buf, s_rx_len);
                 ESP_LOGI(TAG, "RX %u bytes: %.72s", (unsigned)s_rx_len, s_rx_buf);
                 s_rx_len = 0;

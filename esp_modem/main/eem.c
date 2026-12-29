@@ -1170,10 +1170,56 @@ static esp_err_t h_notifs(httpd_req_t *req)
     return send_json(req, o);
 }
 
+// gaseste obiectul {"id":<id>,...} in lista completa nfull si il termina in loc (full e copia noastra pe heap)
+static char *nfull_find_item(char *full, int id)
+{
+    if (!full || id < 0) return NULL;
+    char *p = strstr(full, "\"items\":[");
+    if (!p) return NULL;
+    p += 9;
+    char pat[24];
+    int pl = snprintf(pat, sizeof pat, "{\"id\":%d,", id);
+    if (pl <= 0) return NULL;
+    while (*p) {
+        while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r') p++;
+        if (*p != '{') break;
+        char *start = p;
+        int depth = 0; bool str = false;
+        for (; *p; p++) {
+            char c = *p;
+            if (str) {
+                if (c == '\\' && p[1]) { p++; continue; }
+                if (c == '"') str = false;
+            } else {
+                if (c == '"') str = true;
+                else if (c == '{') depth++;
+                else if (c == '}') { depth--; if (depth == 0) { p++; break; } }
+            }
+        }
+        if ((size_t)(p - start) >= (size_t)pl && strncmp(start, pat, (size_t)pl) == 0) {
+            *p = 0;
+            return start;
+        }
+        if (*p == 0) break;
+    }
+    return NULL;
+}
+
 static esp_err_t h_notif(httpd_req_t *req)
 {
     if (!from_unit(req)) { httpd_resp_set_status(req, "403 Forbidden"); return httpd_resp_sendstr(req, "doar unitatea"); }
     int id = query_int(req, "id", -1);
+    // intai in lista completa (nfull) - acolo sunt toate notificarile, nu doar primele 5 din JSON-ul principal
+    char *full = notif_full_copy();
+    if (full) {
+        char *fit = nfull_find_item(full, id);
+        if (fit) {
+            esp_err_t e = send_json_text(req, fit);
+            free(full);
+            return e;
+        }
+        free(full);
+    }
     cJSON *r = ble_root();
     if (!r) return offline(req);
     cJSON *o = NULL, *it;

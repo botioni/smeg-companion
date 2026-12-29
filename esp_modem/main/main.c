@@ -278,14 +278,14 @@ static void lcd_init(void)
     ESP_LOGI(TAG, "lcd ok%s heap=%u", display_off ? " (OFF)" : "", (unsigned)esp_get_free_heap_size());
 }
 
-// framebuffer LCD (160x80x2 = 25.6 KB DMA): alocat doar cat ecranul e aprins, eliberat la stingere
+// framebuffer LCD (160x80x2 = 25.6 KB DMA): alocat doar cat ecranul e aprins, eliberat la stingere.
+// FARA ESP_LOGI aici: se cheama din screen_task (stiva mica) si logarea acolo dadea stack overflow la boot.
 static bool lcd_fb_alloc(void)
 {
     if (fb) return true;
     fb = heap_caps_malloc(LCD_W * LCD_H * 2, MALLOC_CAP_DMA);
     if (!fb) return false;
     memset(fb, 0, LCD_W * LCD_H * 2);
-    ESP_LOGI(TAG, "lcd fb alocat heap=%u", (unsigned)esp_get_free_heap_size());
     return true;
 }
 
@@ -294,7 +294,6 @@ static void lcd_fb_free(void)
     if (!fb) return;
     heap_caps_free(fb);
     fb = NULL;
-    ESP_LOGI(TAG, "lcd fb eliberat heap=%u", (unsigned)esp_get_free_heap_size());
 }
 
 static void lcd_flush(void)
@@ -859,7 +858,7 @@ void app_main(void)
 
 #if SMEG_USB_EEM
     eem_start();
-    xTaskCreate(screen_task, "lcd", 3072, NULL, 5, NULL);
+    xTaskCreate(screen_task, "lcd", 4096, NULL, 5, NULL);
     ota_mark_valid();
     ESP_LOGI(TAG, "ready v" SMEG_FW_VERSION_STR " EEM (ota %d) heap=%u", SMEG_FW_VERSION, (unsigned)esp_get_free_heap_size());
     return;
@@ -880,7 +879,7 @@ void app_main(void)
     ESP_ERROR_CHECK(tinyusb_cdcacm_init(&acm_cfg));
 
     xTaskCreate(cdc_task, "cdc", 4096, NULL, 10, NULL);
-    xTaskCreate(screen_task, "lcd", 3072, NULL, 5, NULL);
+    xTaskCreate(screen_task, "lcd", 4096, NULL, 5, NULL);
     ota_mark_valid();
     ESP_LOGI(TAG, "ready v" SMEG_FW_VERSION_STR " (ota %d)", SMEG_FW_VERSION);
 }

@@ -383,7 +383,9 @@ final class PortalServer {
             else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
             else if (path.equals("/dashboard.html") || path.equals("/unit.html")
                     || path.equals("/") || path.equals("/index.html")) {
-                body = page(); type = "text/html; charset=utf-8";
+                boolean wide = qp(query, "wide").equals("1");
+                try { if (Bt.prefs(ctx).getBoolean("page_wide", false)) wide = true; } catch (Exception ignored) { }
+                body = page(wide); type = "text/html; charset=utf-8";
             }
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
             else { code = 404; body = "not found"; type = "text/plain; charset=utf-8"; }
@@ -428,7 +430,7 @@ final class PortalServer {
         return "";
     }
 
-    private static String page() {
+    private static String page(boolean wide) {
         String s = asset("portal/unit.html");
         int t = 60, l = 56, bo = 32, r = 32;
         try {
@@ -444,7 +446,7 @@ final class PortalServer {
         s = s.replaceAll("var BOTP=\\d+;", "var BOTP=" + bo + ";");
         s = s.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + r + ";");
         s = s.replaceAll("var PB=\\d+;", "var PB=" + UNIT_BUILD + ";");
-        s = WideLayout.apply(s).replace("var WIDE=0;", "var WIDE=1;");
+        if (wide) s = WideLayout.apply(s).replace("var WIDE=0;", "var WIDE=1;");
         PAGE_HASH = Integer.toHexString(s.hashCode());
         String hook = "<script>var PH='" + PAGE_HASH + "';setInterval(function(){"
                 + "try{var x=new XMLHttpRequest();x.open('GET','/api/pagehash?t='+new Date().getTime(),true);"

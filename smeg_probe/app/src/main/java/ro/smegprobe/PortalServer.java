@@ -194,6 +194,9 @@ final class PortalServer {
             } else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/unit.html")
                     || path.equals("/index.html") || path.equals("/portal") || path.equals("/portal/")) {
                 body = asset("portal/unit.html");
+                if (query.contains("wide=1") || appWide()) {
+                    body = WideLayout.apply(body).replace("var WIDE=0;", "var WIDE=1;");
+                }
             } else if (path.equals("/favicon.ico")) {
                 code = 204;
                 body = "";
@@ -214,6 +217,11 @@ final class PortalServer {
             out.write(bytes);
             out.flush();
         } catch (Exception ignored) { }
+    }
+
+    private static boolean appWide() {
+        try { return ctx != null && ctx.getSharedPreferences("smeg", Context.MODE_PRIVATE).getBoolean("page_wide", false); }
+        catch (Exception e) { return false; }
     }
 
     private static String asset(String name) {

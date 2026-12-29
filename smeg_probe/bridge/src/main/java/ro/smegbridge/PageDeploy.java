@@ -92,6 +92,18 @@ final class PageDeploy {
         return Bt.prefs(c).getString("unit_ip", "");
     }
 
+    private static boolean isWide(Context c) {
+        return Bt.prefs(c).getBoolean("page_wide", false);
+    }
+
+    static String wideLabel(Context c) {
+        return "Layout unit: " + (isWide(c) ? "LAT" : "NORMAL");
+    }
+
+    static void toggleWide(Context c) {
+        Bt.prefs(c).edit().putBoolean("page_wide", !isWide(c)).apply();
+    }
+
     static String localPage(Context c, String ip) {
         try (InputStream in = c.getAssets().open("portal/unit.html")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -111,7 +123,7 @@ final class PageDeploy {
             out = out.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + left + ";");
             out = out.replaceAll("var BOTP=\\d+;", "var BOTP=" + bot + ";");
             out = out.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + right + ";");
-            out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
+            if (isWide(c)) out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
             return out;
         } catch (Exception e) {
             return "<html><body>Eroare pagina: " + e + "</body></html>";

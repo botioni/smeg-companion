@@ -192,6 +192,16 @@ final class AdvancedTab {
         olp.setMargins(0, Ui.dp(app, 8), 0, 0);
         orig.setLayoutParams(olp);
         portal.addView(orig);
+        final TextView wideBtn = Ui.buttonSoft(app, wideLabel(), () -> { });
+        wideBtn.setOnClickListener(v -> {
+            app.prefs.edit().putBoolean("page_wide", !isWide()).apply();
+            wideBtn.setText(wideLabel());
+            app.toast("Layout: " + (isWide() ? "LAT" : "NORMAL") + ". Exporta/pune our.html din nou.");
+        });
+        LinearLayout.LayoutParams wdlp = new LinearLayout.LayoutParams(-1, -2);
+        wdlp.setMargins(0, Ui.dp(app, 8), 0, 0);
+        wideBtn.setLayoutParams(wdlp);
+        portal.addView(wideBtn);
         TextView fromStick = Ui.buttonSoft(app, "Pune our.html de pe stick (/bd0)", this::installFromStick);
         LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(-1, -2);
         fslp.setMargins(0, Ui.dp(app, 8), 0, 0);
@@ -863,7 +873,7 @@ final class AdvancedTab {
         final String ip = app.pageIp();
         if (ip == null) { app.toast("Nu am IP pentru pagina."); return; }
         app.connectUnit(() -> app.pool.execute(() -> {
-            String url = "http://" + ip + ":8080" + pagePath();
+            String url = "http://" + ip + ":8080" + pagePath() + (isWide() ? "?wide=1" : "");
             StringBuilder b = new StringBuilder();
             b.append("URL_PSA_portal = ").append(url).append('\n');
             b.append(app.unit.request("taskSpawn(\"tDir" + (System.currentTimeMillis() % 100000)
@@ -1015,6 +1025,12 @@ final class AdvancedTab {
         }));
     }
 
+    private boolean isWide() { return app.prefs.getBoolean("page_wide", false); }
+
+    private String wideLabel() {
+        return "Layout unit: " + (isWide() ? "LAT (x=8, cu butonul din stanga)" : "NORMAL (x=56)") + "  - apasa ca sa schimbi";
+    }
+
     private String pagePath() { return "/unit.html"; }
 
     /** Pagina locala = aceeasi pagina servita de telefon, cu API-ul pe IP fix. */
@@ -1034,7 +1050,7 @@ final class AdvancedTab {
             out = out.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + app.leftOffset() + ";");
             out = out.replaceAll("var BOTP=\\d+;", "var BOTP=" + app.bottomOffset() + ";");
             out = out.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + app.rightOffset() + ";");
-            out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
+            if (isWide()) out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
             return out;
         } catch (Exception e) {
             return "<html><body>Eroare pagina: " + e + "</body></html>";

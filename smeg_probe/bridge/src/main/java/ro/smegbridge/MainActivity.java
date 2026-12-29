@@ -1317,6 +1317,14 @@ public class MainActivity extends Activity {
             }
         }), lp(0, 8));
 
+        android.widget.Button wideBtn = button(PageDeploy.wideLabel(this), false, () -> { });
+        wideBtn.setOnClickListener(v -> {
+            PageDeploy.toggleWide(this);
+            wideBtn.setText(PageDeploy.wideLabel(this));
+            toast("Layout: " + PageDeploy.wideLabel(this).replace("Layout unit: ", ""));
+        });
+        box.addView(wideBtn, lp(0, 8));
+
         android.widget.Button proxyBtn = button(PageDeploy.proxyLabel(this), false, () -> { });
         proxyBtn.setOnClickListener(v -> pageProxyDialog(proxyBtn));
         box.addView(proxyBtn, lp(0, 8));

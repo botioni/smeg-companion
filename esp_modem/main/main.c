@@ -32,6 +32,7 @@
 #include "modlog.h"
 #include "unit_proxy.h"
 #include "eem.h"
+#include "ramwdt.h"
 
 static const char *TAG = "smegmodem";
 
@@ -58,7 +59,7 @@ static esp_lcd_panel_io_handle_t lcd_io;
 static uint16_t *fb;                 // LCD_W * LCD_H
 static bool lcd_ready = false;
 static int64_t screen_on_since = 0;
-static bool screen_on = true;
+static volatile bool screen_on = true;
 static bool display_off = false;
 
 static bool display_off_load(void)
@@ -504,6 +505,14 @@ void smeg_screen_wake(void)
     }
 }
 
+// stingere fortata (RAM watchdog): screen_task elibereaza framebuffer-ul la urmatorul tick
+void smeg_screen_force_off(void)
+{
+    if (!lcd_ready) return;
+    screen_on = false;
+    gpio_set_level(LCD_BL, 1);          // backlight OFF (activ-low)
+}
+
 void smeg_screen_compose(char *title, size_t tsz, char lines[6][96])
 {
     snprintf(title, tsz, "SMEG USB3G%s%s", eem_usb_test_mode() ? " TEST" : "",
@@ -855,6 +864,7 @@ void app_main(void)
     wifi_start();
     ble_srv_init();
     unit_proxy_start();
+    ramwdt_start();
 
 #if SMEG_USB_EEM
     eem_start();

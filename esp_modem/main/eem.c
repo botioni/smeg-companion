@@ -1263,6 +1263,16 @@ static bool unit_telnet_cmd(const char *cmd, char *out, size_t outsz, int read_m
     return o > 0;
 }
 
+static bool scr_delay(int ms)
+{
+    int steps = ms / 100;
+    for (int i = 0; i < steps; i++) {
+        if (s_scr_force) return false;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return true;
+}
+
 static uint32_t parse_mem_word(const char *out, const char *prefix, int idx)
 {
     if (!out) return 0;
@@ -1285,6 +1295,7 @@ static void screen_auto_task(void *arg)
     while (1) {
         bool force = false;
         if (s_scr_force) {
+            if (!eem_mounted()) { vTaskDelay(pdMS_TO_TICKS(300)); continue; }
             s_scr_force = 0;
             force = true;
             done = false;
@@ -1306,17 +1317,19 @@ static void screen_auto_task(void *arg)
             continue;
         }
         bool ok = false;
+        bool restart = false;
         int max_attempts = force ? 1 : 4;
-        for (int attempt = 0; attempt < max_attempts && !ok; attempt++) {
+        for (int attempt = 0; attempt < max_attempts && !ok && !restart; attempt++) {
             if (!s_auto_screen && !force) break;
             if (!eem_mounted()) break;
             char resp[288];
             uint32_t kim = 0;
             for (int t = 0; t < 5 && !kim; t++) {
+                if (s_scr_force) { restart = true; break; }
                 if (!unit_telnet_cmd("d 0x03668fc0,4,4", resp, sizeof resp, 2200)) {
                     s_scr_state = 2;
                     ESP_LOGW(TAG, "ecran auto: telnet unit esuat (incercarea %d)", t + 1);
-                    vTaskDelay(pdMS_TO_TICKS(1500));
+                    if (!scr_delay(1500)) { restart = true; break; }
                     continue;
                 }
                 kim = parse_mem_word(resp, "0x03668fc0:", 2);
@@ -1324,10 +1337,11 @@ static void screen_auto_task(void *arg)
                     s_scr_state = 2;
                     ESP_LOGW(TAG, "ecran auto: KIM invalid raw=%.70s", resp);
                     kim = 0;
-                    vTaskDelay(pdMS_TO_TICKS(1500));
+                    if (!scr_delay(1500)) { restart = true; break; }
                 }
             }
-            if (!kim) { vTaskDelay(pdMS_TO_TICKS(2500)); continue; }
+            if (restart) break;
+            if (!kim) { if (!scr_delay(2500)) restart = true; continue; }
             s_scr_kim = kim;
             s_scr_tries++;
             char cmd[176];
@@ -1341,9 +1355,11 @@ static void screen_auto_task(void *arg)
             unit_telnet_cmd(cmd, resp, sizeof resp, 1600);
             int64_t wait_end = esp_timer_get_time() + 25000LL * 1000;
             while (esp_timer_get_time() < wait_end && (s_auto_screen || force)) {
+                if (s_scr_force) { restart = true; break; }
                 if (s_http != before_http) { ok = true; break; }
                 vTaskDelay(pdMS_TO_TICKS(500));
             }
+            if (restart) break;
             if (!ok) {
                 s_scr_state = 5;
                 ESP_LOGW(TAG, "ecran auto: fara HTTP dupa F (incercarea %d)", attempt + 1);
@@ -1354,9 +1370,9 @@ static void screen_auto_task(void *arg)
             ESP_LOGI(TAG, "ecran auto: Internet activ (HTTP de la unitate)");
             done = true;
             wait_cycles = 0;
-        } else {
+        } else if (!restart) {
             s_scr_state = 5;
-            vTaskDelay(pdMS_TO_TICKS(3000));
+            scr_delay(3000);
             wait_cycles = 0;
         }
     }

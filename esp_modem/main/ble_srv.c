@@ -100,6 +100,18 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                         }
                     }
                 }
+                const char *dp = strstr(s_rx_buf, "\"disp\":");
+                if (dp) {
+                    dp += 7;
+                    while (*dp == ' ') dp++;
+                    if (*dp == '1' || *dp == '0') {
+                        bool want_off = (*dp == '0');
+                        if (smeg_display_is_off() != want_off) {
+                            smeg_display_set_off(want_off);
+                            ESP_LOGI(TAG, "Display %s", want_off ? "OPRIT" : "PORNIT");
+                        }
+                    }
+                }
                 const char *ip = strstr(s_rx_buf, "\"usbiad\":");
                 if (ip) {
                     ip += 9;

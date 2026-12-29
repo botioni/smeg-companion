@@ -285,21 +285,34 @@ static void build_status_json(char *js, size_t jsz)
              "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
              "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\","
              "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d,"
-             "\"msc\":%d,\"mcmd\":%u,\"sd\":%d,\"sderr\":%d}",
+             "\"msc\":%d,\"mcmd\":%u,\"sd\":%d,\"sderr\":%d,"
+             "\"doff\":%d,\"lcd\":[",
              SMEG_FW_VERSION, SMEG_FW_VERSION_STR, __DATE__, __TIME__, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
              (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
              (unsigned)esp_get_free_heap_size(), ota_s,
              smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on(),
-             msc_open, msc_cmds, sd_ok, sd_err);
+             msc_open, msc_cmds, sd_ok, sd_err, smeg_display_is_off() ? 1 : 0);
+    char lt[48], ls[6][96], je[220];
+    smeg_screen_compose(lt, sizeof lt, ls);
+    size_t used = strlen(js);
+    jesc(je, sizeof je, lt);
+    snprintf(js + used, jsz - used, "\"%s\"", je);
+    for (int i = 0; i < 6; i++) {
+        used = strlen(js);
+        jesc(je, sizeof je, ls[i]);
+        snprintf(js + used, jsz - used, "%s\"%s\"", i ? "," : "", je);
+    }
+    used = strlen(js);
+    snprintf(js + used, jsz - used, "]}");
 }
 
 static esp_err_t http_status(httpd_req_t *req)
 {
     smeg_crumb("h_status");
     ESP_LOGI(TAG, "HTTP80 /api/status");
-    char js[1536];
+    char js[2048];
     build_status_json(js, sizeof js);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
@@ -638,6 +651,25 @@ static esp_err_t http_files(httpd_req_t *req)
     return r;
 }
 
+static esp_err_t http_display(httpd_req_t *req)
+{
+    smeg_crumb("h_disp");
+    ESP_LOGI(TAG, "HTTP80 /api/display");
+    char buf[16];
+    bool off = smeg_display_is_off();
+    if (get_param(req, "off", buf, sizeof buf) && buf[0]) {
+        bool want_off = (buf[0] == '1');
+        if (want_off != off) smeg_display_set_off(want_off);
+        off = smeg_display_is_off();
+    }
+    char resp[64];
+    snprintf(resp, sizeof resp, "{\"ok\":true,\"doff\":%d}", off ? 1 : 0);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, resp);
+}
+
 static esp_err_t http_ota(httpd_req_t *req)
 {
     smeg_crumb("h_ota");
@@ -716,6 +748,7 @@ void wifi_cfg_start_http(void)
     httpd_uri_t u8 = { .uri = "/api/logs", .method = HTTP_GET, .handler = http_logs };
     httpd_uri_t u10 = { .uri = "/api/upload", .method = HTTP_POST, .handler = http_upload };
     httpd_uri_t u11 = { .uri = "/api/files", .method = HTTP_GET, .handler = http_files };
+    httpd_uri_t u12 = { .uri = "/api/display", .method = HTTP_GET, .handler = http_display };
     httpd_uri_t u9 = { .uri = "/*", .method = HTTP_GET, .handler = http_notfound };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
@@ -727,6 +760,7 @@ void wifi_cfg_start_http(void)
     httpd_register_uri_handler(s_srv, &u8);
     httpd_register_uri_handler(s_srv, &u10);
     httpd_register_uri_handler(s_srv, &u11);
+    httpd_register_uri_handler(s_srv, &u12);
     httpd_register_uri_handler(s_srv, &u9);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }

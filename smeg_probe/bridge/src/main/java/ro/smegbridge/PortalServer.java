@@ -39,6 +39,8 @@ final class PortalServer {
     private static volatile long WIFI_CMD_UNTIL = 0;
     private static volatile int USB_CMD = -1;
     private static volatile long USB_CMD_UNTIL = 0;
+    private static volatile int DISP_CMD = -1;
+    private static volatile long DISP_CMD_UNTIL = 0;
 
     /** Comanda WiFi one-shot catre ESP (prin BLE, urmatoarele ~10s); starea reala e pastrata de ESP in NVS. */
     static void sendWifiCmd(int on) {
@@ -50,6 +52,12 @@ final class PortalServer {
     static void sendUsbMode(int test) {
         USB_CMD = test != 0 ? 1 : 0;
         USB_CMD_UNTIL = System.currentTimeMillis() + 15000;
+    }
+
+    /** Display ESP: 1 = aprins (auto-off dupa timeout), 0 = stins definitiv (persistent). */
+    static void sendDisplayCmd(boolean on) {
+        DISP_CMD = on ? 1 : 0;
+        DISP_CMD_UNTIL = System.currentTimeMillis() + 15000;
     }
 
     private PortalServer() { }
@@ -645,6 +653,10 @@ final class PortalServer {
         if (USB_CMD >= 0) {
             if (nowMs < USB_CMD_UNTIL) b.append(",\"usbmode\":").append(USB_CMD);
             else USB_CMD = -1;
+        }
+        if (DISP_CMD >= 0) {
+            if (nowMs < DISP_CMD_UNTIL) b.append(",\"disp\":").append(DISP_CMD);
+            else DISP_CMD = -1;
         }
         b.append(",\"ts\":").append(nowMs).append("}");
         return b.toString();

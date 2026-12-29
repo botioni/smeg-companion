@@ -182,6 +182,17 @@ public class MainActivity extends Activity {
             toast(on ? "WiFi ESP: pornit - comanda prin BLE (~3s)" : "WiFi ESP: oprit - comanda prin BLE (~3s)");
         });
         root.addView(wifiSw, lp(6, 4));
+        android.widget.Switch dispSw = new android.widget.Switch(this);
+        dispSw.setText("Display ESP (LCD)");
+        dispSw.setTextColor(TEXT);
+        dispSw.setTextSize(13);
+        dispSw.setChecked(Bt.prefs(this).getBoolean("esp_display_on", true));
+        dispSw.setOnCheckedChangeListener((btn, on) -> {
+            Bt.prefs(this).edit().putBoolean("esp_display_on", on).apply();
+            PortalServer.sendDisplayCmd(on);
+            toast(on ? "Display ESP: pornit" : "Display ESP: OPRIT definitiv (nu se mai aprinde)");
+        });
+        root.addView(dispSw, lp(0, 4));
         android.widget.Switch usbSw = new android.widget.Switch(this);
         usbSw.setText("Cheie PSA 243a:0001 (OFF = SMEG Composite)");
         usbSw.setTextColor(TEXT);

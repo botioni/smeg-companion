@@ -59,6 +59,46 @@ static uint16_t *fb;                 // LCD_W * LCD_H
 static bool lcd_ready = false;
 static int64_t screen_on_since = 0;
 static bool screen_on = true;
+static bool display_off = false;
+
+static bool display_off_load(void)
+{
+    uint8_t v = 0;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "disp_off", &v);
+        nvs_close(h);
+    }
+    return v != 0;
+}
+
+static void display_off_save(bool off)
+{
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "disp_off", off ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+bool smeg_display_is_off(void) { return display_off; }
+
+void smeg_display_set_off(bool off)
+{
+    display_off = off;
+    display_off_save(off);
+    if (off) {
+        screen_on = false;
+        if (lcd_ready) gpio_set_level(LCD_BL, 1);   // backlight OFF (activ-low)
+    } else {
+        screen_on_since = esp_timer_get_time();
+        if (lcd_ready) {
+            gpio_set_level(LCD_BL, 0);              // backlight ON
+            screen_on = true;
+        }
+    }
+}
 
 static const uint8_t *glyph(char c)
 {
@@ -228,10 +268,16 @@ static void lcd_init(void)
     if (!fb) return;
     memset(fb, 0, LCD_W * LCD_H * 2);
     lcd_ready = true;
+    display_off = display_off_load();
     screen_on_since = esp_timer_get_time();
-    screen_on = true;
-    gpio_set_level(LCD_BL, 0);      // aprinde backlight
-    ESP_LOGI(TAG, "lcd ok");
+    if (display_off) {
+        screen_on = false;
+        gpio_set_level(LCD_BL, 1);  // ramane stins
+    } else {
+        screen_on = true;
+        gpio_set_level(LCD_BL, 0);  // aprinde backlight
+    }
+    ESP_LOGI(TAG, "lcd ok%s", display_off ? " (OFF)" : "");
 }
 
 static void lcd_flush(void)
@@ -434,6 +480,7 @@ static void wifi_ctl_task(void *arg)
 
 void smeg_screen_wake(void)
 {
+    if (display_off) return;
     screen_on_since = esp_timer_get_time();
     if (!screen_on && lcd_ready) {
         gpio_set_level(LCD_BL, 0);      // backlight ON (activ-low)
@@ -441,10 +488,36 @@ void smeg_screen_wake(void)
     }
 }
 
+void smeg_screen_compose(char *title, size_t tsz, char lines[6][96])
+{
+    snprintf(title, tsz, "SMEG USB3G%s%s", eem_usb_test_mode() ? " TEST" : "",
+             eem_usb_iad_mode() ? " IAD" : "");
+#if SMEG_USB_EEM
+    snprintf(lines[0], 96, "USB: %s", smeg_usb_connected() ? "MOUNT" : "WAIT");
+    eem_status_line(lines[1], 96);
+    eem_msc_status_line(lines[2], 96);
+#else
+    snprintf(lines[0], 96, "USB: %s", smeg_usb_connected() ? "CDC OK" : "WAIT");
+    snprintf(lines[1], 96, "AT:%d %s", at_count, last_at);
+    snprintf(lines[2], 96, "PPP: %s", (ppp_state && ppp_srv_running()) ? "RUNNING" : (ppp_state ? "START.." : "OFF"));
+#endif
+    snprintf(lines[3], 96, "%s %s", wifi_line, ip_line);
+    ota_get_status(lines[4], 96);
+    snprintf(lines[5], 96, "v%s R:%s %s", SMEG_FW_VERSION_STR, smeg_reset_str(), smeg_prev_crumb());
+}
+
 static void screen_task(void *arg)
 {
-    char l1[96], l2[96], l3[96], l4[96], l5[96], l6[96];
+    char title[48], ls[6][96];
     while (1) {
+        if (display_off) {
+            if (screen_on) {
+                gpio_set_level(LCD_BL, 1);      // backlight OFF (activ-low)
+                screen_on = false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
         int64_t idle_ms = (esp_timer_get_time() - screen_on_since) / 1000;
         if (screen_on && idle_ms > (int64_t)wifi_cfg_screen_timeout() * 1000) {
             gpio_set_level(LCD_BL, 1);      // backlight OFF (activ-low)
@@ -452,28 +525,14 @@ static void screen_task(void *arg)
         }
         if (screen_on && lcd_ready) {
             lcd_clear(0x0000);
-            char title[32];
-            snprintf(title, sizeof title, "SMEG USB3G%s%s", eem_usb_test_mode() ? " TEST" : "",
-                     eem_usb_iad_mode() ? " IAD" : "");
+            smeg_screen_compose(title, sizeof title, ls);
             lcd_text(2, 2, title, 0x07E0);
-#if SMEG_USB_EEM
-            snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "MOUNT" : "WAIT");
-            eem_status_line(l2, sizeof l2);
-            eem_msc_status_line(l3, sizeof l3);
-#else
-            snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "CDC OK" : "WAIT");
-            snprintf(l2, sizeof l2, "AT:%d %s", at_count, last_at);
-            snprintf(l3, sizeof l3, "PPP: %s", (ppp_state && ppp_srv_running()) ? "RUNNING" : (ppp_state ? "START.." : "OFF"));
-#endif
-            snprintf(l4, sizeof l4, "%s %s", wifi_line, ip_line);
-            ota_get_status(l5, sizeof l5);
-            lcd_text(2, 12, l1, 0xFFFF);
-            lcd_text(2, 22, l2, 0xFFFF);
-            lcd_text(2, 32, l3, 0xFFFF);
-            lcd_text(2, 42, l4, 0x07FF);
-            lcd_text(2, 53, l5, 0xFFE0);
-            snprintf(l6, sizeof l6, "v%s R:%s %s", SMEG_FW_VERSION_STR, smeg_reset_str(), smeg_prev_crumb());
-            lcd_text(2, 68, l6, 0x8410);
+            lcd_text(2, 12, ls[0], 0xFFFF);
+            lcd_text(2, 22, ls[1], 0xFFFF);
+            lcd_text(2, 32, ls[2], 0xFFFF);
+            lcd_text(2, 42, ls[3], 0x07FF);
+            lcd_text(2, 53, ls[4], 0xFFE0);
+            lcd_text(2, 68, ls[5], 0x8410);
             lcd_flush();
         }
         vTaskDelay(pdMS_TO_TICKS(500));

@@ -18,3 +18,8 @@ bool wifi_cfg_set_bridge_host(const char *host);
 // pornire/oprire WiFi (AP/STA) prin comanda BLE din Bridge
 void smeg_wifi_request(int on);
 int smeg_wifi_is_on(void);
+
+// display LCD: stins persistent / oglindire continut pentru pagina web
+bool smeg_display_is_off(void);
+void smeg_display_set_off(bool off);
+void smeg_screen_compose(char *title, size_t tsz, char lines[6][96]);

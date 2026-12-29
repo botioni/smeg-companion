@@ -283,7 +283,7 @@ static void build_status_json(char *js, size_t jsz)
              "{\"fw\":%d,\"fw_str\":\"%s\",\"build\":\"%s %s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
              "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
-             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\","
+             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"minheap\":%u,\"ota\":\"%s\","
              "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d,"
              "\"msc\":%d,\"mcmd\":%u,\"sd\":%d,\"sderr\":%d,"
              "\"doff\":%d,\"autoscr\":%d,\"scrstate\":%d,\"lcd\":[",
@@ -291,7 +291,7 @@ static void build_status_json(char *js, size_t jsz)
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
              (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
-             (unsigned)esp_get_free_heap_size(), ota_s,
+             (unsigned)esp_get_free_heap_size(), (unsigned)esp_get_minimum_free_heap_size(), ota_s,
              smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on(),
              msc_open, msc_cmds, sd_ok, sd_err, smeg_display_is_off() ? 1 : 0,
              eem_auto_screen(), eem_screen_state());
@@ -595,7 +595,7 @@ static esp_err_t http_upload(httpd_req_t *req)
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"write\"}");
     }
-    ESP_LOGI(TAG, "upload OK %s (%d B)", path, written);
+    ESP_LOGI(TAG, "upload OK %s (%d B) heap=%u", path, written, (unsigned)esp_get_free_heap_size());
     char out[320];
     char name_j[220];
     jesc(name_j, sizeof name_j, name);

@@ -23,6 +23,9 @@
 static const char *TAG = "blesrv";
 #define DEVICE_NAME "SMEG-BRIDGE"
 #define RX_BUF_MAX 8192
+// s_rx_buf tine doar o linie BLE: JSON principal (~2 KB) sau {"nfull":...} (max 5200 + antet)
+// -> 5632 in loc de 8192 (s_latest ramane 8192: 2800 principal + 5392 nfull)
+#define RX_LINE_MAX 5632
 
 static const ble_uuid128_t s_svc_uuid = BLE_UUID128_INIT(
     0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0,
@@ -40,7 +43,7 @@ static volatile bool s_notify_enabled;
 static uint8_t s_own_addr_type;
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static char s_rx_buf[RX_BUF_MAX];
+static char s_rx_buf[RX_LINE_MAX];
 static size_t s_rx_len;
 // JSON-ul principal (battery/notif/list 5/cmds) ~1.5 KB; restul din s_latest e pentru nfull
 // (Bridge trimite pana la ~5 KB notificari complete; inainte 4200 lasa doar 3992 B => trunchiere)

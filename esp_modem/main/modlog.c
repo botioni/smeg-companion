@@ -8,8 +8,10 @@
 #include "esp_timer.h"
 #include "modlog.h"
 
-#define LOG_LINES 120
-#define LOG_LINE_LEN 150
+// inelul sta in RAM statica: 120 x 182 B ~= 22 KB luau din SRAM-ul pe care il impartim cu heap-ul
+// (heap-ul ramanea la ~11 KB => JSON-urile de notificari si DHCP-ul nu mai incapeau)
+#define LOG_LINES 48
+#define LOG_LINE_LEN 128
 #define LOG_STORE_LEN (LOG_LINE_LEN + 32)
 
 static char s_lines[LOG_LINES][LOG_STORE_LEN];

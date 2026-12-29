@@ -37,6 +37,7 @@ static const char *TAG = "eem";
 #define EEM_BUF      1600           // multiplu de 64
 #define TX_SLOTS     8
 #define FRAME_MAX    1514
+#define BLE_MAIN_MAX 2816           // JSON principal BLE (LATEST_MAIN_MAX 2800 + NUL)
 
 // ---------------- descriptori ----------------
 static int s_usb_test = 0;
@@ -960,12 +961,12 @@ static esp_err_t h_phone(httpd_req_t *req)
 {
     s_http++;
     s_last_http_us = esp_timer_get_time();
-    char *data = malloc(8200);
-    char *out = malloc(8200 + 128);
+    char *data = malloc(BLE_MAIN_MAX);
+    char *out = malloc(1024);
     if (!data || !out) { free(data); free(out); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
-    size_t n = ble_srv_get_public(data, 8192);
+    size_t n = ble_srv_get_public(data, BLE_MAIN_MAX);
     const char *payload = (n > 0 && data[0] == '{') ? data : "null";
-    int len = snprintf(out, 8200 + 128, "{\"ble\":%d,\"count\":%u,\"age_ms\":%u,\"data\":%s}",
+    int len = snprintf(out, 1024, "{\"ble\":%d,\"count\":%u,\"age_ms\":%u,\"data\":%s}",
                        ble_srv_connected() ? 1 : 0, (unsigned)ble_srv_count(), (unsigned)ble_srv_age_ms(), payload);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -989,11 +990,12 @@ static bool from_unit(httpd_req_t *req)
     return strcmp(p ? p + 1 : ip, "192.168.0.1") == 0;
 }
 
+// JSON-ul principal primit prin BLE e limitat la 2800 B (LATEST_MAIN_MAX); nu mai alocam 8 KB degeaba
 static cJSON *ble_root(void)
 {
-    char *d = malloc(8200);
+    char *d = malloc(BLE_MAIN_MAX);
     if (!d) return NULL;
-    size_t n = ble_srv_get_data(d, 8192);
+    size_t n = ble_srv_get_data(d, BLE_MAIN_MAX);
     cJSON *r = (n > 0 && ble_srv_age_ms() < 20000) ? cJSON_Parse(d) : NULL;   // date vechi = offline
     free(d);
     return r;

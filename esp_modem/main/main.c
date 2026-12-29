@@ -736,12 +736,12 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
         wifi_event_ap_staconnected_t *ev = (wifi_event_ap_staconnected_t *)data;
         smeg_crumb("ap_conn");
-        ESP_LOGI(TAG, "AP STA connect aid=%u", (unsigned)ev->aid);
+        ESP_LOGI(TAG, "AP STA connect aid=%u heap=%u", (unsigned)ev->aid, (unsigned)esp_get_free_heap_size());
         smeg_screen_wake();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED) {
         wifi_event_ap_stadisconnected_t *ev = (wifi_event_ap_stadisconnected_t *)data;
         smeg_crumb("ap_disc");
-        ESP_LOGI(TAG, "AP STA disconnect aid=%u", (unsigned)ev->aid);
+        ESP_LOGI(TAG, "AP STA disconnect aid=%u heap=%u", (unsigned)ev->aid, (unsigned)esp_get_free_heap_size());
     }
 }
 
@@ -838,7 +838,7 @@ void app_main(void)
     eem_start();
     xTaskCreate(screen_task, "lcd", 3072, NULL, 5, NULL);
     ota_mark_valid();
-    ESP_LOGI(TAG, "ready v" SMEG_FW_VERSION_STR " EEM (ota %d)", SMEG_FW_VERSION);
+    ESP_LOGI(TAG, "ready v" SMEG_FW_VERSION_STR " EEM (ota %d) heap=%u", SMEG_FW_VERSION, (unsigned)esp_get_free_heap_size());
     return;
 #endif
     cdc_q = xQueueCreate(8, sizeof(cdc_msg_t));

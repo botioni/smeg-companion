@@ -179,33 +179,62 @@ final class PageDeploy {
         return idx < w.length ? w[idx] : 0;
     }
 
+    /** Se asigura ca unit_ip e in reteaua bt-pan curenta (rescan daca lipseste sau e din alta subretea). */
+    private static String ensureUnitIp(Context c) {
+        String cur = unitIp(c);
+        String pan = UnitAddr.panIp();
+        if (pan != null && (cur.isEmpty() || !UnitAddr.sameNet(cur, pan))) {
+            String f = UnitAddr.findUnit(pan, 23);
+            if (f != null) {
+                Bt.prefs(c).edit().putString("unit_ip", f).apply();
+                cur = f;
+            }
+        }
+        return cur;
+    }
+
     /** Comuta sursa audio a unitatii pe Bluetooth (POS_BT=8, sourceID=0x1e600) prin C_MGR_SRC::ActivateSourceID. */
     static String switchSourceBt(Context c) {
         StringBuilder log = new StringBuilder();
         try {
-            if (unitIp(c).isEmpty() && !onEspAp(c)) {
-                String pan = UnitAddr.panIp();
-                if (pan != null) {
-                    String f = UnitAddr.findUnit(pan, 23);
-                    if (f != null) Bt.prefs(c).edit().putString("unit_ip", f).apply();
-                }
-            }
-            int inst = readWord(c, 0x03669508L, 4000);
+            ensureUnitIp(c);
+            String raw = runUnit(c, "d 0x03669500,4,4", 5000);
+            int[] w = memWords(raw);
+            int inst = w.length > 2 ? w[2] : 0;
+            log.append("Unitate: ").append(targetLabel(c)).append("\n");
+            log.append("mem: ").append(shortOut(raw)).append("\n");
             log.append("C_MGR_SRC = 0x").append(String.format("%08x", inst)).append("\n");
             if (inst == 0 || (inst >>> 24) != 0x03) {
                 log.append("Instanta C_MGR_SRC invalida (unitatea nu raspunde sau nu e pe Bluetooth)\n");
-                return log.toString();
+                return log.toString().trim();
             }
             String task = "tSBT" + (System.currentTimeMillis() % 100000);
             String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x01693e98,0x"
                     + String.format("%08x", inst) + ",0x1e600)";
             log.append("cmd: ").append(cmd).append("\n");
-            String r = runUnit(c, cmd, 4000);
+            String r = runUnit(c, cmd, 5000);
             log.append("exec: ").append(shortOut(r)).append("\n");
-            try { Thread.sleep(900); } catch (InterruptedException ignored) { }
-            int pos = readWord(c, (long) inst + 0xb4, 4000);
+            int pos = 0;
+            for (int k = 0; k < 5; k++) {
+                try { Thread.sleep(700); } catch (InterruptedException ignored) { }
+                pos = readWord(c, (long) inst + 0xb4, 5000);
+                if (pos == 8) break;
+            }
             log.append("Sursa curenta (SchedulPos) = ").append(pos)
                .append(pos == 8 ? " (Bluetooth OK)" : " (a?teptat 8)").append("\n");
+            if (pos != 8) {
+                // fallback: ForceSchedulerPosition(inst, POS_BT=8, 1, 1)
+                String ftask = "tSF" + (System.currentTimeMillis() % 100000);
+                String fcmd = "taskSpawn(\"" + ftask + "\",100,0,30000,0x01693d10,0x"
+                        + String.format("%08x", inst) + ",8,1,1)";
+                log.append("fallback: ").append(fcmd).append("\n");
+                String fr = runUnit(c, fcmd, 5000);
+                log.append("fallback exec: ").append(shortOut(fr)).append("\n");
+                try { Thread.sleep(900); } catch (InterruptedException ignored) { }
+                pos = readWord(c, (long) inst + 0xb4, 5000);
+                log.append("Sursa dupa fallback = ").append(pos)
+                   .append(pos == 8 ? " (Bluetooth OK)" : " (tot nu e 8)").append("\n");
+            }
         } catch (Exception e) {
             log.append("Eroare: ").append(e).append("\n");
         }
@@ -215,13 +244,7 @@ final class PageDeploy {
     /** Citeste ultima sursa salvata in up_common.supervisor.Last_Source (8 = Bluetooth); -1 daca nu se poate citi. */
     static int readLastSource(Context c) {
         try {
-            if (unitIp(c).isEmpty() && !onEspAp(c)) {
-                String pan = UnitAddr.panIp();
-                if (pan != null) {
-                    String f = UnitAddr.findUnit(pan, 23);
-                    if (f != null) Bt.prefs(c).edit().putString("unit_ip", f).apply();
-                }
-            }
+            ensureUnitIp(c);
             String task = "tLS" + (System.currentTimeMillis() % 100000);
             String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x01114ba4,\"up_common\",\"supervisor\",\"Last_Source\")";
             String out = runUnit(c, cmd, 5000);
@@ -238,13 +261,7 @@ final class PageDeploy {
     static String switchScreenInternet(Context c) {
         StringBuilder log = new StringBuilder();
         try {
-            if (unitIp(c).isEmpty() && !onEspAp(c)) {
-                String pan = UnitAddr.panIp();
-                if (pan != null) {
-                    String f = UnitAddr.findUnit(pan, 23);
-                    if (f != null) Bt.prefs(c).edit().putString("unit_ip", f).apply();
-                }
-            }
+            ensureUnitIp(c);
             int kim = readWord(c, 0x03668fc8L, 4000);
             log.append("C_BCM_KIM = 0x").append(String.format("%08x", kim)).append("\n");
             if (kim == 0 || (kim >>> 24) != 0x03) {

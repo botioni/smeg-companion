@@ -204,6 +204,8 @@ static uint8_t s_msc_in, s_msc_out;
 static uint8_t s_msc_itf, s_eem_itf;
 static volatile uint8_t s_msc_opened;
 static volatile uint32_t s_msc_cmds;
+static volatile uint32_t s_msc_raw;
+static volatile uint8_t s_msc_out_armed;
 static volatile int s_sd_err;
 static uint8_t s_msc_state;             // 0 asteapta CBW, 1 date, 2 CSW
 static volatile bool s_mounted;
@@ -370,6 +372,7 @@ static void d_reset(uint8_t rhport)
     s_msc_in = s_msc_out = 0;
     s_msc_itf = 0; s_eem_itf = 1;
     s_msc_state = 0;
+    s_msc_out_armed = 0;
     s_tx_busy = false;
     s_zlp_pending = false;
     s_inflight = 0;
@@ -469,8 +472,8 @@ static bool sd_ensure(void)
 static void msc_wait_cbw(uint8_t rhport)
 {
     s_msc_state = 0;
-    if (s_msc_out && usbd_edpt_ready(rhport, s_msc_out))
-        usbd_edpt_xfer(rhport, s_msc_out, s_cbw, 31, false);
+    if (!s_msc_out || s_msc_out_armed) return;
+    s_msc_out_armed = usbd_edpt_xfer(rhport, s_msc_out, s_cbw, sizeof s_cbw, false) ? 1 : 0;
 }
 static void msc_bot_reset(void)
 {
@@ -542,7 +545,13 @@ static void msc_small_reply(uint8_t rhport, uint32_t have)
 
 static void msc_command(uint8_t rhport, uint32_t n)
 {
-    if (n < 31 || memcmp(s_cbw, "USBC", 4) != 0) { msc_wait_cbw(rhport); return; }
+    s_msc_raw++;
+    if (n < 31 || memcmp(s_cbw, "USBC", 4) != 0) {
+        if (s_msc_raw <= 8)
+            ESP_LOGW(TAG, "MSC CBW invalid n=%u sig=%02x%02x%02x%02x", (unsigned)n, s_cbw[0], s_cbw[1], s_cbw[2], s_cbw[3]);
+        msc_wait_cbw(rhport);
+        return;
+    }
     s_msc_tag = s_cbw[4] | (s_cbw[5] << 8) | (s_cbw[6] << 16) | ((uint32_t)s_cbw[7] << 24);
     s_msc_want = s_cbw[8] | (s_cbw[9] << 8) | (s_cbw[10] << 16) | ((uint32_t)s_cbw[11] << 24);
     bool dir_in = (s_cbw[12] & 0x80) != 0;
@@ -563,7 +572,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
         } else {
             s_msc_data[0] = 0x00;                // direct access block device
             s_msc_data[1] = 0x80;                // amovibil
-            s_msc_data[2] = 0x04;                // SCSI-2/SPC-2
+            s_msc_data[2] = 0x02;                // SCSI-2 (compat unitate)
             s_msc_data[3] = 0x02;
             s_msc_data[4] = 31;
             memcpy(s_msc_data + 8, "SMEG    ", 8);
@@ -670,6 +679,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
 static void msc_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
 {
     if (s_msc_state == 0 && ep == s_msc_out) {
+        s_msc_out_armed = 0;
         if (res == XFER_RESULT_SUCCESS) msc_command(rhport, n); else msc_wait_cbw(rhport);
     } else if (s_msc_state == 1 && ep == s_msc_in) {
         if (res != XFER_RESULT_SUCCESS) { s_msc_status = 1; s_msc_residue = s_msc_want; msc_send_csw(rhport); return; }
@@ -1210,8 +1220,8 @@ void eem_status_line(char *out, size_t n)
 
 void eem_msc_status_line(char *out, size_t n)
 {
-    snprintf(out, n, "MSC o%u c%u SD%u e%d", s_msc_opened ? 1u : 0u,
-             (unsigned)s_msc_cmds, s_sd_ok ? 1u : 0u, (int)s_sd_err);
+    snprintf(out, n, "MSC o%u r%u c%u SD%u e%d", s_msc_opened ? 1u : 0u,
+             (unsigned)s_msc_raw, (unsigned)s_msc_cmds, s_sd_ok ? 1u : 0u, (int)s_sd_err);
 }
 
 void eem_diag_get(int *opened, unsigned *cmds, int *sd_ok, int *sd_err)

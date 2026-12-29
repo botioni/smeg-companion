@@ -173,6 +173,7 @@ public class MainActivity extends Activity {
             boolean cur = Bt.prefs(this).getBoolean("esp_wifi_on", true);
             boolean nxt = !cur;
             Bt.prefs(this).edit().putBoolean("esp_wifi_on", nxt).apply();
+            PortalServer.sendWifiCmd(nxt ? 1 : 0);
             wifiEspBtn.setText(wifiEspLabel());
             toast(nxt ? "WiFi ESP: pornit - comanda prin BLE (~3s)" : "WiFi ESP: oprit - comanda prin BLE (~3s)");
         });

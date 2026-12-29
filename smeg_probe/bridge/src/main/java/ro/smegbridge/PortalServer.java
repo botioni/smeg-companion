@@ -35,6 +35,15 @@ final class PortalServer {
     private static volatile int FW_VER_CACHE = -1;
     private static final java.util.ArrayList<String> RLOG = new java.util.ArrayList<>(); // mesaje de test (fara "pos"), ultimele 40
 
+    private static volatile int WIFI_CMD = -1;
+    private static volatile long WIFI_CMD_UNTIL = 0;
+
+    /** Comanda WiFi one-shot catre ESP (prin BLE, urmatoarele ~10s); starea reala e pastrata de ESP in NVS. */
+    static void sendWifiCmd(int on) {
+        WIFI_CMD = on != 0 ? 1 : 0;
+        WIFI_CMD_UNTIL = System.currentTimeMillis() + 10000;
+    }
+
     private PortalServer() { }
 
     static void addCommand(String lat, String lng, String label) {
@@ -644,10 +653,12 @@ final class PortalServer {
         b.append(",\"notif\":").append(NotifService.summaryJson(0));   // 0 = include si ultima (nw), pt ESP
         b.append(",\"list\":").append(NotifService.pageJson(0, 5));
         b.append(",\"cmds\":").append(commandsJson());
-        boolean wifiOn = true;
-        try { wifiOn = Bt.prefs(ctx).getBoolean("esp_wifi_on", true); } catch (Exception ignored) { }
-        b.append(",\"wifi\":").append(wifiOn ? 1 : 0);
-        b.append(",\"ts\":").append(System.currentTimeMillis()).append("}");
+        long nowMs = System.currentTimeMillis();
+        if (WIFI_CMD >= 0) {
+            if (nowMs < WIFI_CMD_UNTIL) b.append(",\"wifi\":").append(WIFI_CMD);
+            else WIFI_CMD = -1;
+        }
+        b.append(",\"ts\":").append(nowMs).append("}");
         return b.toString();
     }
 

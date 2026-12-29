@@ -368,6 +368,27 @@ static QueueHandle_t s_wifi_q;
 static bool s_has_creds = false;
 void smeg_screen_wake(void);
 
+static bool wifi_state_load(void)
+{
+    uint8_t v = 1;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "wifi_on", &v);
+        nvs_close(h);
+    }
+    return v != 0;
+}
+
+static void wifi_state_save(int on)
+{
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "wifi_on", on ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
 void smeg_wifi_request(int on)
 {
     int v = on ? 1 : 0;
@@ -394,6 +415,7 @@ static void wifi_ctl_task(void *arg)
                     strcpy(wifi_line, "AP " SMEG_AP_SSID);
                     strcpy(ip_line, "192.168.4.1");
                 }
+                wifi_state_save(1);
             }
         } else {
             esp_err_t e = esp_wifi_stop();
@@ -403,6 +425,7 @@ static void wifi_ctl_task(void *arg)
                 wifi_state = 0;
                 strcpy(wifi_line, "WIFI OFF");
                 ip_line[0] = 0;
+                wifi_state_save(0);
             }
         }
         smeg_screen_wake();
@@ -704,9 +727,19 @@ static void wifi_start(void)
         wifi_state = 0;
     }
     esp_wifi_set_config(WIFI_IF_AP, &apc);
-    esp_wifi_start();
-    esp_err_t tpe = esp_wifi_set_max_tx_power(40);   // 10 dBm: curent de varf mai mic pe AP
-    ESP_LOGI(TAG, "wifi tx 10dBm: %d", (int)tpe);
+    bool want_wifi = wifi_state_load();
+    if (want_wifi) {
+        esp_wifi_start();
+        s_wifi_on = 1;
+        esp_err_t tpe = esp_wifi_set_max_tx_power(40);   // 10 dBm: curent de varf mai mic pe AP
+        ESP_LOGI(TAG, "wifi tx 10dBm: %d", (int)tpe);
+    } else {
+        s_wifi_on = 0;
+        wifi_state = 0;
+        strcpy(wifi_line, "WIFI OFF");
+        ip_line[0] = 0;
+        ESP_LOGI(TAG, "wifi pornit TOT OFF (stare salvata)");
+    }
     wifi_cfg_start_http();
 }
 

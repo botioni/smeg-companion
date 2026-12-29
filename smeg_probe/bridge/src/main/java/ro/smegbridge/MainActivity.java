@@ -160,6 +160,17 @@ public class MainActivity extends Activity {
         auto.setOnCheckedChangeListener((btn, on) -> Bt.setAutoStart(this, on));
         root.addView(auto);
 
+        android.widget.Switch autoSrc = new android.widget.Switch(this);
+        autoSrc.setText("Auto sursa Bluetooth dupa conectare (asteapta pornirea unitatii)");
+        autoSrc.setTextColor(TEXT);
+        autoSrc.setTextSize(13);
+        autoSrc.setChecked(Bt.prefs(this).getBoolean("auto_bt_source", true));
+        autoSrc.setOnCheckedChangeListener((btn, on) -> {
+            Bt.prefs(this).edit().putBoolean("auto_bt_source", on).apply();
+            toast(on ? "Auto sursa Bluetooth: PORNIT (dupa ~10s de la conectare)" : "Auto sursa Bluetooth: OPRIT");
+        });
+        root.addView(autoSrc);
+
         android.widget.Switch shSw = new android.widget.Switch(this);
         shSw.setText("Acces shell prin API (/api/sh)");
         shSw.setTextColor(TEXT);
@@ -206,6 +217,7 @@ public class MainActivity extends Activity {
                      : "USB: SMEG Composite (implicit) - ESP reporneste (~3s)");
         });
         root.addView(usbSw, lp(0, 4));
+        root.addView(button("Sursa audio: Bluetooth (unitate)", true, this::switchSourceBt), lp(6, 4));
         root.addView(button("Muzica pe card (WiFi)", true, this::pickMusic), lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
         root.addView(button("Pagina unitate: scrie in ESP + instaleaza (WiFi)", true, this::showPageDialog), lp(6, 16));
@@ -621,6 +633,21 @@ public class MainActivity extends Activity {
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    private void switchSourceBt() {
+        toast("Comut sursa audio pe Bluetooth...");
+        new Thread(() -> {
+            String out;
+            try { out = PageDeploy.switchSourceBt(this); }
+            catch (Exception e) { out = "Eroare: " + e; }
+            final String msg = out;
+            ui.post(() -> new AlertDialog.Builder(this)
+                    .setTitle("Sursa audio - Bluetooth")
+                    .setMessage(msg)
+                    .setPositiveButton("OK", null)
+                    .show());
+        }, "src-bt").start();
+    }
 
     // ---------------- Modem ESP prin AP (SMEG-MODEM / 192.168.4.1) ----------------
     private Network espNet;

@@ -34,6 +34,7 @@ public class BtReceiver extends BroadcastReceiver {
                 }
                 if (!start) return;
                 Intent s = new Intent(c, BridgeService.class);
+                s.putExtra("auto_src", true);
                 if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(s);
                 else c.startService(s);
             }

@@ -155,6 +155,63 @@ final class PageDeploy {
         return findUnit(c);
     }
 
+    /** Extrage cuvintele hex de pe linia de memorie vxWorks (fara adresa si fara zona ASCII). */
+    private static int[] memWords(String out) {
+        if (out == null) return new int[0];
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("0x[0-9a-fA-F]+:\\s+([0-9a-fA-F ]+?)\\s+\\*")
+                .matcher(out);
+        if (!m.find()) return new int[0];
+        String[] t = m.group(1).trim().split("\\s+");
+        int[] v = new int[t.length];
+        try {
+            for (int i = 0; i < t.length; i++) v[i] = (int) Long.parseLong(t[i], 16);
+        } catch (Exception e) { return new int[0]; }
+        return v;
+    }
+
+    /** Citeste valoarea de la adresa data prin `d`, cerand blocul aliniat la 16 octeti. */
+    private static int readWord(Context c, long addr, int ms) {
+        long base = addr & ~0xFL;
+        int idx = (int) ((addr - base) / 4);
+        String out = runUnit(c, String.format("d 0x%08x,4,4", base), ms);
+        int[] w = memWords(out);
+        return idx < w.length ? w[idx] : 0;
+    }
+
+    /** Comuta sursa audio a unitatii pe Bluetooth (POS_BT=8, sourceID=0x1e600) prin C_MGR_SRC::ActivateSourceID. */
+    static String switchSourceBt(Context c) {
+        StringBuilder log = new StringBuilder();
+        try {
+            if (unitIp(c).isEmpty() && !onEspAp(c)) {
+                String pan = UnitAddr.panIp();
+                if (pan != null) {
+                    String f = UnitAddr.findUnit(pan, 23);
+                    if (f != null) Bt.prefs(c).edit().putString("unit_ip", f).apply();
+                }
+            }
+            int inst = readWord(c, 0x03669508L, 4000);
+            log.append("C_MGR_SRC = 0x").append(String.format("%08x", inst)).append("\n");
+            if (inst == 0 || (inst >>> 24) != 0x03) {
+                log.append("Instanta C_MGR_SRC invalida (unitatea nu raspunde sau nu e pe Bluetooth)\n");
+                return log.toString();
+            }
+            String task = "tSBT" + (System.currentTimeMillis() % 100000);
+            String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x01693e98,0x"
+                    + String.format("%08x", inst) + ",0x1e600)";
+            log.append("cmd: ").append(cmd).append("\n");
+            String r = runUnit(c, cmd, 4000);
+            log.append("exec: ").append(shortOut(r)).append("\n");
+            try { Thread.sleep(900); } catch (InterruptedException ignored) { }
+            int pos = readWord(c, (long) inst + 0xb4, 4000);
+            log.append("Sursa curenta (SchedulPos) = ").append(pos)
+               .append(pos == 8 ? " (Bluetooth OK)" : " (a?teptat 8)").append("\n");
+        } catch (Exception e) {
+            log.append("Eroare: ").append(e).append("\n");
+        }
+        return log.toString().trim();
+    }
+
     private static String shortOut(String s) {
         if (s == null) return "";
         s = s.replace("\r", "").trim();

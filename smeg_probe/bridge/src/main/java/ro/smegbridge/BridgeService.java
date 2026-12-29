@@ -11,6 +11,7 @@ import android.os.IBinder;
 /** Serviciu persistent: tine API-ul pornit cat timp telefonul e conectat. */
 public class BridgeService extends Service {
     static final String CH = "bridge";
+    private Thread autoSrcThread;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -46,10 +47,37 @@ public class BridgeService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         PortalServer.start(this);
+        if (intent != null && intent.getBooleanExtra("auto_src", false)
+                && Bt.prefs(this).getBoolean("auto_bt_source", true)) {
+            startAutoSource();
+        }
         return START_STICKY;
     }
 
+    /** Dupa conectarea Bluetooth: asteapta sa porneasca unitatea, apoi comuta sursa pe Bluetooth. */
+    private synchronized void startAutoSource() {
+        if (autoSrcThread != null && autoSrcThread.isAlive()) return;
+        autoSrcThread = new Thread(() -> {
+            android.util.Log.i("SmegBridge", "auto-src: astept pornirea unitatii...");
+            try { Thread.sleep(10000); } catch (InterruptedException ignored) { return; }
+            for (int i = 0; i < 10; i++) {
+                if (!Bt.prefs(this).getBoolean("auto_bt_source", true)) return;
+                try {
+                    String r = PageDeploy.switchSourceBt(getApplicationContext());
+                    android.util.Log.i("SmegBridge", "auto-src incercare " + (i + 1) + ": "
+                            + r.replace('\n', ' '));
+                    if (r.contains("Bluetooth OK")) return;
+                } catch (Exception e) {
+                    android.util.Log.w("SmegBridge", "auto-src: " + e);
+                }
+                try { Thread.sleep(5000); } catch (InterruptedException ignored) { return; }
+            }
+        }, "auto-src");
+        autoSrcThread.start();
+    }
+
     @Override public void onDestroy() {
+        if (autoSrcThread != null) { autoSrcThread.interrupt(); autoSrcThread = null; }
         EspBle.stop();
         PortalServer.stop();
         super.onDestroy();

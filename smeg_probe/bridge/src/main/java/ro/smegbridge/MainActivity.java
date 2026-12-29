@@ -171,10 +171,6 @@ public class MainActivity extends Activity {
         });
         root.addView(shSw);
         root.addView(button("Unitate Bluetooth (ce declanseaza)", false, this::pickBluetooth), lp(6, 4));
-        root.addView(button("Acces la notificari", false, () -> {
-            try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
-            catch (Exception ignored) { }
-        }), lp(6, 4));
         android.widget.Switch wifiSw = new android.widget.Switch(this);
         wifiSw.setText("WiFi ESP (AP)");
         wifiSw.setTextColor(TEXT);
@@ -1249,10 +1245,14 @@ public class MainActivity extends Activity {
         return NotifService.isConnected();
     }
 
-    /** La pornire / prima instalare: daca nu avem acces la notificari, deschide automat setarile. */
+    /** La prima pornire / prima instalare: daca nu avem acces la notificari, deschide o singura data setarile. */
     private void ensureNotificationAccessOnStart() {
         if (isFinishing() || notificationAccessGranted()) return;
+        boolean asked = false;
+        try { asked = Bt.prefs(this).getBoolean("notif_access_asked", false); } catch (Exception ignored) { }
+        if (asked) return;   // ulterior nu mai deranjam; statusul arata "Notificari: fara acces"
         try {
+            Bt.prefs(this).edit().putBoolean("notif_access_asked", true).apply();
             toast("Activeaza SMEG Bridge in lista de acces la notificari");
             startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
         } catch (Exception e) {

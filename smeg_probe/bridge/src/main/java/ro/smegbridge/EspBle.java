@@ -257,7 +257,7 @@ final class EspBle {
                     if (ok) {
                         int nfv = NotifService.version();
                         if (nfv != lastNf) {
-                            String nf = PortalServer.notifCompressedJson();
+                            String nf = PortalServer.notifFullLine();
                             if (nf != null && !nf.isEmpty()) {
                                 if (sendLine(nf)) lastNf = nfv;
                                 else ok = false;

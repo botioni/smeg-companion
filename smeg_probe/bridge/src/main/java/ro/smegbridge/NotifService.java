@@ -247,14 +247,14 @@ public class NotifService extends NotificationListenerService {
                     j.put("id", it.seq);
                     j.put("app", cut(it.app, 40, false));
                     j.put("pkg", it.pkg);
-                    j.put("title", cut(it.title, 140, false));
-                    j.put("text", cut(it.text, 260, false));
+                    j.put("title", cut(it.title, 110, false));
+                    j.put("text", cut(it.text, 180, false));
                     String body = it.lines.isEmpty() ? it.text : it.lines;
-                    j.put("lines", cut(body, 900, true));
+                    j.put("lines", cut(body, 500, true));
                     j.put("time", it.time);
                     j.put("color", it.color);
                     String js = j.toString();
-                    if (sb.length() + js.length() + 1 > 6000) {
+                    if (sb.length() + js.length() + 1 > 3700) {
                         j.remove("lines");
                         j.put("text", cut(it.text, 180, false));
                         js = j.toString();

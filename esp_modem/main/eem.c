@@ -31,7 +31,6 @@
 #include "ble_srv.h"
 #include "fw_ver.h"
 #include "page_build.h"
-#include "miniz.h"
 
 static const char *TAG = "eem";
 
@@ -1138,69 +1137,27 @@ static esp_err_t h_ack(httpd_req_t *req)
     return send_json(req, cJSON_CreateObject());
 }
 
-// notificari complete: sosesc comprimate (raw deflate + base64) de la Bridge si se decompreseaza aici
-static char s_nf_b64[4096];
-static uint8_t s_nf_comp[3072];
-static char s_notif_full[8192];
-static unsigned s_notif_full_ver = 0;
-static tinfl_decompressor s_tinfl;
-static char s_item_json[2048];
-
-static int b64_decode(const char *in, uint8_t *out, size_t outsz)
+// notificari complete: sunt in coada lui s_latest (ble_srv, zero buffer static suplimentar);
+// le copiem temporar pe heap doar cat servim cererea, apoi free
+static char *notif_full_copy(void)
 {
-    int val = 0, bits = 0;
-    size_t o = 0;
-    for (const char *p = in; p && *p; p++) {
-        char c = *p;
-        int d;
-        if (c >= 'A' && c <= 'Z') d = c - 'A';
-        else if (c >= 'a' && c <= 'z') d = c - 'a' + 26;
-        else if (c >= '0' && c <= '9') d = c - '0' + 52;
-        else if (c == '+') d = 62;
-        else if (c == '/') d = 63;
-        else if (c == '=') break;
-        else continue;
-        val = (val << 6) | d;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            if (o >= outsz) return -1;
-            out[o++] = (uint8_t)((val >> bits) & 0xFF);
-        }
-    }
-    return (int)o;
-}
-
-static const char *notif_full_json(void)
-{
-    unsigned v = ble_srv_nf_ver();
-    if (!v) return NULL;
-    if (v == s_notif_full_ver && s_notif_full[0]) return s_notif_full;
-    size_t n = ble_srv_get_nf(s_nf_b64, sizeof s_nf_b64);
-    if (n < 8) return NULL;
-    int dn = b64_decode(s_nf_b64, s_nf_comp, sizeof s_nf_comp);
-    if (dn <= 0) return NULL;
-    tinfl_init(&s_tinfl);
-    size_t inb = (size_t)dn;
-    size_t outb = sizeof(s_notif_full) - 1;
-    tinfl_status st = tinfl_decompress(&s_tinfl, (const mz_uint8 *)s_nf_comp, &inb,
-            (mz_uint8 *)s_notif_full, (mz_uint8 *)s_notif_full, &outb,
-            TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
-    if (st != TINFL_STATUS_DONE) {
-        ESP_LOGW(TAG, "NF decompress err %d (in %u)", (int)st, (unsigned)dn);
-        return NULL;
-    }
-    s_notif_full[outb] = 0;
-    s_notif_full_ver = v;
-    ESP_LOGI(TAG, "NF decomprimat: %u B", (unsigned)outb);
-    return s_notif_full;
+    uint32_t v = 0;
+    char *buf = malloc(5633);
+    if (!buf) return NULL;
+    size_t n = ble_srv_get_nfull(buf, 5633, &v);
+    if (n < 8 || !v) { free(buf); return NULL; }
+    return buf;
 }
 
 static esp_err_t h_notifs(httpd_req_t *req)
 {
     if (!from_unit(req)) { httpd_resp_set_status(req, "403 Forbidden"); return httpd_resp_sendstr(req, "doar unitatea"); }
-    const char *full = notif_full_json();
-    if (full) return send_json_text(req, full);
+    char *full = notif_full_copy();
+    if (full) {
+        esp_err_t e = send_json_text(req, full);
+        free(full);
+        return e;
+    }
     cJSON *r = ble_root();
     if (!r) return offline(req);
     cJSON *items = cJSON_DetachItemFromObject(cJSON_GetObjectItem(r, "list"), "items");
@@ -1213,49 +1170,10 @@ static esp_err_t h_notifs(httpd_req_t *req)
     return send_json(req, o);
 }
 
-static bool notif_item_json(int id, char *out, size_t outsz)
-{
-    const char *full = notif_full_json();
-    if (!full || id < 0) return false;
-    const char *p = strstr(full, "\"items\":[");
-    if (!p) return false;
-    p += 9;
-    while (*p) {
-        while (*p == ' ' || *p == ',') p++;
-        if (*p != '{') break;
-        const char *start = p;
-        int depth = 0; bool str = false;
-        for (; *p; p++) {
-            char c = *p;
-            if (str) {
-                if (c == '\\' && p[1]) { p++; continue; }
-                if (c == '"') str = false;
-            } else {
-                if (c == '"') str = true;
-                else if (c == '{') depth++;
-                else if (c == '}') { depth--; if (depth == 0) { p++; break; } }
-            }
-        }
-        size_t len = (size_t)(p - start);
-        char tmp[32];
-        int n = snprintf(tmp, sizeof tmp, "{\"id\":%d,", id);
-        if (n > 0 && len > (size_t)n && strncmp(start, tmp, (size_t)n) == 0) {
-            if (len >= outsz) len = outsz - 1;
-            memcpy(out, start, len);
-            out[len] = 0;
-            return true;
-        }
-        if (*p == ']' || *p == 0) break;
-    }
-    return false;
-}
-
 static esp_err_t h_notif(httpd_req_t *req)
 {
     if (!from_unit(req)) { httpd_resp_set_status(req, "403 Forbidden"); return httpd_resp_sendstr(req, "doar unitatea"); }
     int id = query_int(req, "id", -1);
-    if (notif_item_json(id, s_item_json, sizeof s_item_json))
-        return send_json_text(req, s_item_json);
     cJSON *r = ble_root();
     if (!r) return offline(req);
     cJSON *o = NULL, *it;

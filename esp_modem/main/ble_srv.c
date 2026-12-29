@@ -1,4 +1,4 @@
-﻿// BLE GATT server (NimBLE) pentru Bridge: primeste JSON de la telefon si il pune in cache.
+// BLE GATT server (NimBLE) pentru Bridge: primeste JSON de la telefon si il pune in cache.
 // Serviciu 6e400001-... ; RX (write) = 6e400002-... ; TX (notify/read) = 6e400003-...
 #include "cJSON.h"
 #include <string.h>
@@ -42,9 +42,9 @@ static uint8_t s_own_addr_type;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static char s_rx_buf[RX_BUF_MAX];
 static size_t s_rx_len;
+#define LATEST_MAIN_MAX 4200
 static char s_latest[RX_BUF_MAX];
 static size_t s_latest_len;
-static char s_nf[4096];
 static size_t s_nf_len;
 static volatile uint32_t s_nf_ver;
 static volatile uint32_t s_count;
@@ -67,13 +67,25 @@ static bool depth_ok(const char *p)
 static void store_latest(const char *s, size_t len)
 {
     portENTER_CRITICAL(&s_mux);
-    if (len >= sizeof s_latest) len = sizeof s_latest - 1;
+    if (len >= LATEST_MAIN_MAX) len = LATEST_MAIN_MAX - 1;
     memcpy(s_latest, s, len);
     s_latest[len] = 0;
     s_latest_len = len;
     s_count++;
     s_last_us = esp_timer_get_time();
     s_has_data = true;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+static void store_nfull(const char *s, size_t len)
+{
+    portENTER_CRITICAL(&s_mux);
+    size_t max = sizeof s_latest - LATEST_MAIN_MAX;
+    if (len >= max) len = max - 1;
+    memcpy(s_latest + LATEST_MAIN_MAX, s, len);
+    s_latest[LATEST_MAIN_MAX + len] = 0;
+    s_nf_len = len;
+    s_nf_ver++;
     portEXIT_CRITICAL(&s_mux);
 }
 
@@ -84,20 +96,10 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
         if (c == '\n' || c == '\r') {
             if (s_rx_len > 0) {
                 s_rx_buf[s_rx_len] = 0;
-                if (s_rx_len > 7 && strncmp(s_rx_buf, "{\"nf\":\"", 7) == 0) {
-                    const char *p = s_rx_buf + 7;
-                    const char *e = strchr(p, '"');
-                    if (e && e > p) {
-                        size_t l = (size_t)(e - p);
-                        if (l >= sizeof s_nf) l = sizeof s_nf - 1;
-                        portENTER_CRITICAL(&s_mux);
-                        memcpy(s_nf, p, l);
-                        s_nf[l] = 0;
-                        s_nf_len = l;
-                        s_nf_ver++;
-                        portEXIT_CRITICAL(&s_mux);
-                        ESP_LOGI(TAG, "NF primit: %u b64", (unsigned)l);
-                    }
+                if (s_rx_len > 20 && strncmp(s_rx_buf, "{\"nfull\":", 9) == 0) {
+                    if (s_rx_buf[s_rx_len - 1] == '}')
+                        store_nfull(s_rx_buf + 9, s_rx_len - 10);
+                    ESP_LOGI(TAG, "NF primit: %u B", (unsigned)(s_rx_len - 10));
                     s_rx_len = 0;
                 } else {
                 const char *wp = strstr(s_rx_buf, "\"wifi\":");
@@ -381,6 +383,21 @@ size_t ble_srv_get_public(char *out, size_t outsz)
     return strlen(out);
 }
 
+size_t ble_srv_get_nfull(char *out, size_t outsz, uint32_t *ver)
+{
+    if (!out || outsz < 2) return 0;
+    portENTER_CRITICAL(&s_mux);
+    size_t n = 0;
+    if (s_nf_len > 0) {
+        n = s_nf_len < outsz - 1 ? s_nf_len : outsz - 1;
+        memcpy(out, s_latest + LATEST_MAIN_MAX, n);
+        out[n] = 0;
+    }
+    if (ver) *ver = s_nf_ver;
+    portEXIT_CRITICAL(&s_mux);
+    return n;
+}
+
 size_t ble_srv_get_data(char *out, size_t outsz)
 {
     if (!out || outsz < 2) return 0;
@@ -393,25 +410,6 @@ size_t ble_srv_get_data(char *out, size_t outsz)
     }
     portEXIT_CRITICAL(&s_mux);
     return n;
-}
-
-size_t ble_srv_get_nf(char *out, size_t outsz)
-{
-    if (!out || outsz < 2) return 0;
-    portENTER_CRITICAL(&s_mux);
-    size_t n = 0;
-    if (s_nf_len > 0) {
-        n = s_nf_len < outsz - 1 ? s_nf_len : outsz - 1;
-        memcpy(out, s_nf, n);
-        out[n] = 0;
-    }
-    portEXIT_CRITICAL(&s_mux);
-    return n;
-}
-
-uint32_t ble_srv_nf_ver(void)
-{
-    return s_nf_ver;
 }
 
 void ble_srv_notify(const char *msg)

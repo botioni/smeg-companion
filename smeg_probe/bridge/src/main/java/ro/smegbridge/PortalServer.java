@@ -639,20 +639,10 @@ final class PortalServer {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
     }
 
-    /** Notificarile complete comprimate (raw deflate + base64) pentru ESP: {"nf":"..."} */
-    static String notifCompressedJson() {
+    /** Notificarile complete necomprimate pentru ESP: {"nfull":<payload>} (<= ~3.8KB, fara buffer mare pe ESP) */
+    static String notifFullLine() {
         try {
-            String body = NotifService.fullPayloadJson();
-            byte[] raw = body.getBytes("UTF-8");
-            java.util.zip.Deflater d = new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true);
-            d.setInput(raw);
-            d.finish();
-            byte[] comp = new byte[raw.length + 256];
-            int n = d.deflate(comp);
-            d.end();
-            if (n <= 0) return null;
-            String b64 = android.util.Base64.encodeToString(comp, 0, n, android.util.Base64.NO_WRAP);
-            return "{\"nf\":\"" + b64 + "\"}";
+            return "{\"nfull\":" + NotifService.fullPayloadJson() + "}";
         } catch (Exception e) {
             return null;
         }

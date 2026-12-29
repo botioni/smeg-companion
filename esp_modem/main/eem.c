@@ -384,6 +384,9 @@ static void d_reset(uint8_t rhport)
 static uint8_t s_cbw[64] TU_ATTR_ALIGNED(4);
 static uint8_t s_msc_data[512] TU_ATTR_ALIGNED(4);
 static uint8_t s_csw[13] TU_ATTR_ALIGNED(4);
+// transferuri cu cardul in blocuri de mai multe sectoare (CMD18/CMD25); un singur sector = ~160 KB/s la scriere
+#define MSC_BUF 4096
+static uint8_t s_msc_buf[MSC_BUF] TU_ATTR_ALIGNED(4);
 static uint8_t s_sense_key, s_asc;
 static uint8_t s_msc_state;              // 0 CBW, 1 data IN, 2 data OUT, 3 CSW
 static uint8_t s_msc_status, s_msc_residue_set;
@@ -505,25 +508,24 @@ static void msc_start_in(uint8_t rhport)
         s_msc_state = 1;
         usbd_edpt_xfer(rhport, s_msc_in, s_msc_data + s_msc_done, (uint16_t)chunk, false);
     } else {
-        uint32_t off = s_msc_done & 511;
-        if (off == 0) {
-            if (!s_sd_ok || s_msc_lba >= (uint32_t)s_sd_card->csd.capacity) {
-                s_msc_status = 1; s_sense_key = 5; s_asc = 0x21;
-                msc_send_csw(rhport); return;
-            }
-            eem_sd_lock();
-            esp_err_t e = sdmmc_read_sectors(s_sd_card, s_msc_data, s_msc_lba, 1);
-            eem_sd_unlock();
-            if (e != ESP_OK) {
-                ESP_LOGW(TAG, "SD read %u err %d", (unsigned)s_msc_lba, (int)e);
-                s_msc_status = 1; s_sense_key = 3; s_asc = 0x11;
-                msc_send_csw(rhport); return;
-            }
+        uint32_t left = s_msc_total - s_msc_done;
+        chunk = left > MSC_BUF ? MSC_BUF : left;
+        uint32_t sectors = (chunk + 511) / 512;
+        if (!s_sd_ok || s_msc_lba + sectors > (uint32_t)s_sd_card->csd.capacity) {
+            s_msc_status = 1; s_sense_key = 5; s_asc = 0x21;
+            msc_send_csw(rhport); return;
         }
-        chunk = 512 - off;
-        if (chunk > s_msc_total - s_msc_done) chunk = s_msc_total - s_msc_done;
+        eem_sd_lock();
+        esp_err_t e = sdmmc_read_sectors(s_sd_card, s_msc_buf, s_msc_lba, sectors);
+        eem_sd_unlock();
+        if (e != ESP_OK) {
+            ESP_LOGW(TAG, "SD read %u+%u err %d", (unsigned)s_msc_lba, (unsigned)sectors, (int)e);
+            s_msc_status = 1; s_sense_key = 3; s_asc = 0x11;
+            msc_send_csw(rhport); return;
+        }
+        s_msc_lba += sectors;
         s_msc_state = 1;
-        usbd_edpt_xfer(rhport, s_msc_in, s_msc_data + off, (uint16_t)chunk, false);
+        usbd_edpt_xfer(rhport, s_msc_in, s_msc_buf, (uint16_t)chunk, false);
     }
 }
 
@@ -531,9 +533,9 @@ static void msc_start_out(uint8_t rhport)
 {
     if (s_msc_done >= s_msc_total) { msc_send_csw(rhport); return; }
     uint32_t chunk = s_msc_total - s_msc_done;
-    if (chunk > 512) chunk = 512;
+    if (chunk > MSC_BUF) chunk = MSC_BUF;
     s_msc_state = 2;
-    usbd_edpt_xfer(rhport, s_msc_out, s_msc_data, (uint16_t)chunk, false);
+    usbd_edpt_xfer(rhport, s_msc_out, s_msc_buf, (uint16_t)chunk, false);
 }
 
 static void msc_small_reply(uint8_t rhport, uint32_t have)
@@ -707,18 +709,19 @@ static void msc_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
     } else if (s_msc_state == 1 && ep == s_msc_in) {
         if (res != XFER_RESULT_SUCCESS) { s_msc_status = 1; s_msc_residue = s_msc_want; msc_send_csw(rhport); return; }
         s_msc_done += n;
-        if (!s_msc_small && (s_msc_done & 511) == 0 && s_msc_done < s_msc_total) s_msc_lba++;
         if (s_msc_done < s_msc_total) msc_start_in(rhport); else msc_send_csw(rhport);
     } else if (s_msc_state == 2 && ep == s_msc_out) {
         if (res != XFER_RESULT_SUCCESS) { s_msc_status = 1; s_msc_residue = s_msc_want; msc_send_csw(rhport); return; }
         if (!s_msc_small) {
-            // write block (n poate fi <512 doar daca host a trimis scurt)
-            if (s_msc_lba >= (uint32_t)s_sd_card->csd.capacity) { s_msc_status = 1; s_sense_key = 5; s_asc = 0x21; msc_send_csw(rhport); return; }
-            eem_sd_lock();
-            esp_err_t e = sdmmc_write_sectors(s_sd_card, s_msc_data, s_msc_lba, 1);
-            eem_sd_unlock();
-            if (e != ESP_OK) { ESP_LOGW(TAG, "SD write %u err %d", (unsigned)s_msc_lba, (int)e); s_msc_status = 1; s_sense_key = 3; s_asc = 0x0C; msc_send_csw(rhport); return; }
-            s_msc_lba++;
+            uint32_t sectors = n / 512;          // blocuri intregi; un rest = transfer scurt de la host
+            if (n % 512 || s_msc_lba + sectors > (uint32_t)s_sd_card->csd.capacity) { s_msc_status = 1; s_sense_key = 5; s_asc = 0x21; msc_send_csw(rhport); return; }
+            if (sectors) {
+                eem_sd_lock();
+                esp_err_t e = sdmmc_write_sectors(s_sd_card, s_msc_buf, s_msc_lba, sectors);
+                eem_sd_unlock();
+                if (e != ESP_OK) { ESP_LOGW(TAG, "SD write %u+%u err %d", (unsigned)s_msc_lba, (unsigned)sectors, (int)e); s_msc_status = 1; s_sense_key = 3; s_asc = 0x0C; msc_send_csw(rhport); return; }
+                s_msc_lba += sectors;
+            }
         }
         s_msc_done += n;
         if (s_msc_done < s_msc_total) msc_start_out(rhport); else msc_send_csw(rhport);

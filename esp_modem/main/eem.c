@@ -202,6 +202,9 @@ static const uint8_t s_cfg_desc_iad[CFG_LEN_IAD] = {
 static uint8_t s_ep_in, s_ep_out;
 static uint8_t s_msc_in, s_msc_out;
 static uint8_t s_msc_itf, s_eem_itf;
+static volatile uint8_t s_msc_opened;
+static volatile uint32_t s_msc_cmds;
+static volatile int s_sd_err;
 static uint8_t s_msc_state;             // 0 asteapta CBW, 1 date, 2 CSW
 static volatile bool s_mounted;
 static volatile bool s_tx_busy;
@@ -437,15 +440,18 @@ static bool sd_ensure_locked(void)
     sdmmc_card_t *card = NULL;
     esp_err_t e = esp_vfs_fat_sdmmc_mount(SD_MOUNT, &host, &slot, &mc, &card);
     if (e != ESP_OK) {
+        s_sd_err = (int)e;
         ESP_LOGW(TAG, "SD/FATFS mount err %d", (int)e);
         return false;
     }
     if (!card || card->csd.capacity <= 0) {
+        s_sd_err = -999;
         ESP_LOGW(TAG, "SD card fara capacitate");
         return false;
     }
     s_sd_card = card;
     s_sd_ok = true;
+    s_sd_err = 0;
     ESP_LOGI(TAG, "SD OK: %d sectoare x %d B (FATFS /sdcard)", card->csd.capacity, card->csd.sector_size);
     return true;
 }
@@ -541,6 +547,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
     s_msc_want = s_cbw[8] | (s_cbw[9] << 8) | (s_cbw[10] << 16) | ((uint32_t)s_cbw[11] << 24);
     bool dir_in = (s_cbw[12] & 0x80) != 0;
     uint8_t op = s_cbw[15], status = 0;
+    s_msc_cmds++;
     uint32_t have = 0;
     s_msc_status = 0; s_msc_residue = 0;
     memset(s_msc_data, 0, sizeof s_msc_data);
@@ -691,6 +698,7 @@ static uint16_t d_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_
 {
     if (itf->bInterfaceClass == 0x08) {
         s_msc_itf = itf->bInterfaceNumber;
+        s_msc_opened = 1;
         uint16_t len = sizeof(tusb_desc_interface_t) + 2 * sizeof(tusb_desc_endpoint_t);
         if (max_len < len) return 0;
         if (!usbd_open_edpt_pair(rhport, tu_desc_next(itf), 2, TUSB_XFER_BULK, &s_msc_out, &s_msc_in)) return 0;
@@ -1198,4 +1206,18 @@ void eem_status_line(char *out, size_t n)
 {
     snprintf(out, n, "EEM %s r%u c%u t%u h%u", eem_mounted() ? "OK" : "wait",
              (unsigned)s_rx_frames, (unsigned)s_tx_calls, (unsigned)s_tx_frames, (unsigned)s_http);
+}
+
+void eem_msc_status_line(char *out, size_t n)
+{
+    snprintf(out, n, "MSC o%u c%u SD%u e%d", s_msc_opened ? 1u : 0u,
+             (unsigned)s_msc_cmds, s_sd_ok ? 1u : 0u, (int)s_sd_err);
+}
+
+void eem_diag_get(int *opened, unsigned *cmds, int *sd_ok, int *sd_err)
+{
+    if (opened) *opened = s_msc_opened ? 1 : 0;
+    if (cmds) *cmds = (unsigned)s_msc_cmds;
+    if (sd_ok) *sd_ok = s_sd_ok ? 1 : 0;
+    if (sd_err) *sd_err = (int)s_sd_err;
 }

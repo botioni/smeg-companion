@@ -459,7 +459,7 @@ static void screen_task(void *arg)
 #if SMEG_USB_EEM
             snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "MOUNT" : "WAIT");
             eem_status_line(l2, sizeof l2);
-            snprintf(l3, sizeof l3, "192.168.0.2:8080");
+            eem_msc_status_line(l3, sizeof l3);
 #else
             snprintf(l1, sizeof l1, "USB: %s", smeg_usb_connected() ? "CDC OK" : "WAIT");
             snprintf(l2, sizeof l2, "AT:%d %s", at_count, last_at);

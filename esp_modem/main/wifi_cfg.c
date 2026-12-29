@@ -277,18 +277,22 @@ static void build_status_json(char *js, size_t jsz)
         wifi_ap_record_t apinfo;
         if (esp_wifi_sta_get_ap_info(&apinfo) == ESP_OK) { rssi = apinfo.rssi; ch = apinfo.primary; }
     }
+    int msc_open = 0, sd_ok = 0, sd_err = 0; unsigned msc_cmds = 0;
+    eem_diag_get(&msc_open, &msc_cmds, &sd_ok, &sd_err);
     snprintf(js, jsz,
              "{\"fw\":%d,\"fw_str\":\"%s\",\"build\":\"%s %s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
              "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
              "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\","
-             "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d}",
+             "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d,"
+             "\"msc\":%d,\"mcmd\":%u,\"sd\":%d,\"sderr\":%d}",
              SMEG_FW_VERSION, SMEG_FW_VERSION_STR, __DATE__, __TIME__, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
              (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
              (unsigned)esp_get_free_heap_size(), ota_s,
-             smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on());
+             smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on(),
+             msc_open, msc_cmds, sd_ok, sd_err);
 }
 
 static esp_err_t http_status(httpd_req_t *req)

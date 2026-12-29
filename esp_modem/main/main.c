@@ -813,6 +813,12 @@ void app_main(void)
         nvs_flash_init();
     }
     modlog_init();
+    // zgomot de boot din biblioteci: doar avertismente/erori, ca inelul sa pastreze liniile utile
+    esp_log_level_set("wifi_init", ESP_LOG_WARN);
+    esp_log_level_set("phy_init", ESP_LOG_WARN);
+    esp_log_level_set("wifi", ESP_LOG_WARN);
+    esp_log_level_set("esp_netif_lwip", ESP_LOG_WARN);
+    esp_log_level_set("tusb_desc", ESP_LOG_WARN);
     smeg_diag_init();
     ESP_LOGI(TAG, "SMEG USB modem starting v" SMEG_FW_VERSION_STR " reset=%s last=%s",
              smeg_reset_str(), smeg_prev_crumb());

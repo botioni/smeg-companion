@@ -126,7 +126,7 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                     }
                 }
                 if (depth_ok(s_rx_buf)) store_latest(s_rx_buf, s_rx_len);
-                ESP_LOGI(TAG, "RX %u bytes: %.72s", (unsigned)s_rx_len, s_rx_buf);
+                ESP_LOGD(TAG, "RX %u bytes", (unsigned)s_rx_len);
                 s_rx_len = 0;
             }
         } else if (s_rx_len < sizeof(s_rx_buf) - 1) {
@@ -279,6 +279,7 @@ static void host_task(void *param)
 
 void ble_srv_init(void)
 {
+    esp_log_level_set("NimBLE", ESP_LOG_WARN);
     esp_err_t e = nimble_port_init();
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "nimble init %d", e);

@@ -311,7 +311,6 @@ static void build_status_json(char *js, size_t jsz)
 static esp_err_t http_status(httpd_req_t *req)
 {
     smeg_crumb("h_status");
-    ESP_LOGI(TAG, "HTTP80 /api/status");
     char js[2048];
     build_status_json(js, sizeof js);
     httpd_resp_set_type(req, "application/json; charset=utf-8");
@@ -354,7 +353,6 @@ static esp_err_t http_settings(httpd_req_t *req)
 static esp_err_t http_phone(httpd_req_t *req)
 {
     smeg_crumb("h_phone");
-    ESP_LOGI(TAG, "HTTP80 /api/phone");
     char *data = malloc(8704);
     if (!data) {
         httpd_resp_set_status(req, "500 Internal Server Error");
@@ -452,7 +450,6 @@ static esp_err_t http_scan(httpd_req_t *req)
 static esp_err_t http_logs(httpd_req_t *req)
 {
     smeg_crumb("h_logs");
-    ESP_LOGI(TAG, "HTTP80 /api/logs");
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     hdr_cors(req);
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");

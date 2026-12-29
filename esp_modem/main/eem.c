@@ -297,12 +297,6 @@ static esp_err_t eem_transmit(void *h, void *buffer, size_t len)
         ESP_LOGW(TAG, "tx drop: mounted=%d len=%u", (int)s_mounted, (unsigned)len);
         return ESP_OK;
     }
-    if (len >= 14 && s_tx_calls <= 8) {
-        const uint8_t *f = (const uint8_t *)buffer;
-        ESP_LOGI(TAG, "tx #%u len=%u type=%02x%02x dst=%02x:%02x:%02x:%02x:%02x:%02x",
-                 (unsigned)s_tx_calls, (unsigned)len, f[12], f[13],
-                 f[0], f[1], f[2], f[3], f[4], f[5]);
-    }
     if (slot_push_eem((const uint8_t *)buffer, (uint16_t)len)) {
         s_tx_frames++;
         usbd_defer_func(tx_pump, NULL, false);
@@ -318,11 +312,6 @@ static void eem_free_rx(void *h, void *buffer) { (void)h; free(buffer); }
 static void rx_frame(const uint8_t *f, size_t n)
 {
     s_rx_frames++;
-    if (s_rx_frames <= 20 && n >= 14)
-        ESP_LOGI(TAG, "rx #%u len=%u type=%02x%02x dst=%02x:%02x:%02x:%02x:%02x:%02x src=%02x:%02x:%02x:%02x:%02x:%02x",
-                 (unsigned)s_rx_frames, (unsigned)n, f[12], f[13],
-                 f[0], f[1], f[2], f[3], f[4], f[5],
-                 f[6], f[7], f[8], f[9], f[10], f[11]);
     if (!s_netif || n < 14) return;
     void *copy = malloc(n);
     if (!copy) return;
@@ -562,7 +551,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
     bool dir_in = (s_cbw[12] & 0x80) != 0;
     uint8_t op = s_cbw[15], status = 0;
     s_msc_cmds++;
-    if (s_msc_cmds <= 40)
+    if (s_msc_cmds <= 8)
         ESP_LOGI(TAG, "MSC #%u op=%02x len=%u %s", (unsigned)s_msc_cmds, op, (unsigned)s_msc_want, dir_in ? "in" : "out");
     uint32_t have = 0;
     s_msc_status = 0; s_msc_residue = 0;
@@ -880,7 +869,7 @@ static void log_req(httpd_req_t *req)
     s_http++;
     char host[48] = "";
     httpd_req_get_hdr_value_str(req, "Host", host, sizeof host);
-    ESP_LOGI(TAG, "HTTP %s host=%s", req->uri, host);
+    ESP_LOGD(TAG, "HTTP %s host=%s", req->uri, host);
 }
 
 // ca psakey.conf: pagina originala (fisier local) cere de la pms-onboard.mpsa.com, deci are nevoie de CORS

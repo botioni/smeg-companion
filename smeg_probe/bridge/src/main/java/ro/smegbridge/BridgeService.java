@@ -68,10 +68,19 @@ public class BridgeService extends Service {
                 for (int i = 0; i < 10; i++) {
                     if (!Bt.prefs(this).getBoolean("auto_bt_source", true)) break;
                     try {
-                        String r = PageDeploy.switchSourceBt(getApplicationContext());
-                        android.util.Log.i("SmegBridge", "auto-src incercare " + (i + 1) + ": "
-                                + r.replace('\n', ' '));
-                        if (r.contains("Bluetooth OK")) break;
+                        int last = PageDeploy.readLastSource(getApplicationContext());
+                        android.util.Log.i("SmegBridge", "auto-src: Last_Source=" + last);
+                        if (last < 0) {
+                            // unitatea inca nu raspunde; mai asteptam
+                        } else if (last != 8) {
+                            android.util.Log.i("SmegBridge", "auto-src: sar peste (ultima sursa " + last + " nu e Bluetooth)");
+                            break;
+                        } else {
+                            String r = PageDeploy.switchSourceBt(getApplicationContext());
+                            android.util.Log.i("SmegBridge", "auto-src incercare " + (i + 1) + ": "
+                                    + r.replace('\n', ' '));
+                            if (r.contains("Bluetooth OK")) break;
+                        }
                     } catch (Exception e) {
                         android.util.Log.w("SmegBridge", "auto-src: " + e);
                     }

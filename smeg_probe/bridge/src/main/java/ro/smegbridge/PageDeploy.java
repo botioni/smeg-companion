@@ -212,6 +212,28 @@ final class PageDeploy {
         return log.toString().trim();
     }
 
+    /** Citeste ultima sursa salvata in up_common.supervisor.Last_Source (8 = Bluetooth); -1 daca nu se poate citi. */
+    static int readLastSource(Context c) {
+        try {
+            if (unitIp(c).isEmpty() && !onEspAp(c)) {
+                String pan = UnitAddr.panIp();
+                if (pan != null) {
+                    String f = UnitAddr.findUnit(pan, 23);
+                    if (f != null) Bt.prefs(c).edit().putString("unit_ip", f).apply();
+                }
+            }
+            String task = "tLS" + (System.currentTimeMillis() % 100000);
+            String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x01114ba4,\"up_common\",\"supervisor\",\"Last_Source\")";
+            String out = runUnit(c, cmd, 5000);
+            if (out == null) return -1;
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("supervisor\\.Last_Source\\.\\d+\\s*<int>\\s*:\\s*(-?\\d+)")
+                    .matcher(out);
+            if (m.find()) return Integer.parseInt(m.group(1));
+        } catch (Exception ignored) { }
+        return -1;
+    }
+
     /** Comuta ecranul unitatii pe aplicatia Internet (butonul fizic F / psakey) prin C_BCM_KIM::SendKeyEventNoAutoRepeat. */
     static String switchScreenInternet(Context c) {
         StringBuilder log = new StringBuilder();

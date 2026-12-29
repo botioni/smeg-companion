@@ -43,6 +43,10 @@ static int s_usb_test = 0;
 static int s_usb_iad = 0;   // 1 = composite MISC/IAD (bDeviceClass 0xEF/0x02/0x01 + IAD); implicit OFF
 static volatile int s_auto_screen = 1;
 static volatile int64_t s_last_http_us = 0;
+static volatile int s_scr_state = 0;
+static volatile uint32_t s_scr_tries = 0;
+static volatile uint32_t s_scr_kim = 0;
+static volatile int s_scr_force = 0;
 
 int eem_usb_test_mode(void) { return s_usb_test; }
 
@@ -82,6 +86,10 @@ static void auto_screen_load(void)
 }
 
 int eem_auto_screen(void) { return s_auto_screen; }
+int eem_screen_state(void) { return s_scr_state; }
+unsigned eem_screen_tries(void) { return (unsigned)s_scr_tries; }
+unsigned eem_screen_kim(void) { return (unsigned)s_scr_kim; }
+void eem_screen_test_request(void) { s_scr_force = 1; }
 
 void eem_set_auto_screen(int on)
 {
@@ -1273,54 +1281,83 @@ static void screen_auto_task(void *arg)
 {
     (void)arg;
     bool done = false;
+    int wait_cycles = 0;
     while (1) {
-        if (!eem_mounted()) { done = false; vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-        if (!s_auto_screen) { done = false; vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-        if (done) { vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
-        vTaskDelay(pdMS_TO_TICKS(8000));
-        if (!s_auto_screen || !eem_mounted()) continue;
+        bool force = false;
+        if (s_scr_force) {
+            s_scr_force = 0;
+            force = true;
+            done = false;
+            wait_cycles = 0;
+            s_scr_state = 1;
+            ESP_LOGI(TAG, "ecran auto: TEST manual");
+        }
+        if (!eem_mounted()) { done = false; wait_cycles = 0; s_scr_state = 0; vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        if (!s_auto_screen && !force) { done = false; wait_cycles = 0; vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        if (done && !force) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+        if (!force && wait_cycles < 16) { wait_cycles++; vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        s_scr_state = 1;
         int64_t now = esp_timer_get_time();
-        if (s_last_http_us && (now - s_last_http_us) < 5000000LL) {
+        if (!force && s_last_http_us && (now - s_last_http_us) < 5000000LL) {
             ESP_LOGI(TAG, "ecran auto: pagina deja activa");
+            s_scr_state = 4;
             done = true;
+            wait_cycles = 0;
             continue;
         }
         bool ok = false;
-        for (int attempt = 0; attempt < 4 && !ok; attempt++) {
-            if (!s_auto_screen) break;
+        int max_attempts = force ? 1 : 4;
+        for (int attempt = 0; attempt < max_attempts && !ok; attempt++) {
+            if (!s_auto_screen && !force) break;
             if (!eem_mounted()) break;
-            char resp[320];
+            char resp[288];
             uint32_t kim = 0;
             for (int t = 0; t < 5 && !kim; t++) {
-                if (!s_auto_screen) break;
-                if (!unit_telnet_cmd("d 0x03668fc0,4,4", resp, sizeof resp, 2000)) {
-                    vTaskDelay(pdMS_TO_TICKS(2000));
+                if (!unit_telnet_cmd("d 0x03668fc0,4,4", resp, sizeof resp, 2200)) {
+                    s_scr_state = 2;
+                    ESP_LOGW(TAG, "ecran auto: telnet unit esuat (incercarea %d)", t + 1);
+                    vTaskDelay(pdMS_TO_TICKS(1500));
                     continue;
                 }
                 kim = parse_mem_word(resp, "0x03668fc0:", 2);
-                if ((kim >> 24) != 0x03) kim = 0;
-                if (!kim) vTaskDelay(pdMS_TO_TICKS(2000));
+                if ((kim >> 24) != 0x03) {
+                    s_scr_state = 2;
+                    ESP_LOGW(TAG, "ecran auto: KIM invalid raw=%.70s", resp);
+                    kim = 0;
+                    vTaskDelay(pdMS_TO_TICKS(1500));
+                }
             }
-            if (!kim) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
-            char cmd[192];
+            if (!kim) { vTaskDelay(pdMS_TO_TICKS(2500)); continue; }
+            s_scr_kim = kim;
+            s_scr_tries++;
+            char cmd[176];
             snprintf(cmd, sizeof cmd,
                      "taskSpawn(\"tKF%u\",100,0,30000,0x014d6dc0,0x%08x,0x64ca,0x46,0)",
                      (unsigned)(esp_timer_get_time() % 100000), (unsigned)kim);
-            ESP_LOGI(TAG, "ecran auto: trimit F (KIM 0x%08x, incercarea %d)", (unsigned)kim, attempt + 1);
+            ESP_LOGI(TAG, "ecran auto: trimit F (KIM 0x%08x, incercarea %d%s)",
+                     (unsigned)kim, attempt + 1, force ? " TEST" : "");
+            s_scr_state = 3;
             uint32_t before_http = s_http;
             unit_telnet_cmd(cmd, resp, sizeof resp, 1600);
             int64_t wait_end = esp_timer_get_time() + 25000LL * 1000;
-            while (esp_timer_get_time() < wait_end && s_auto_screen) {
+            while (esp_timer_get_time() < wait_end && (s_auto_screen || force)) {
                 if (s_http != before_http) { ok = true; break; }
                 vTaskDelay(pdMS_TO_TICKS(500));
             }
+            if (!ok) {
+                s_scr_state = 5;
+                ESP_LOGW(TAG, "ecran auto: fara HTTP dupa F (incercarea %d)", attempt + 1);
+            }
         }
         if (ok) {
+            s_scr_state = 4;
             ESP_LOGI(TAG, "ecran auto: Internet activ (HTTP de la unitate)");
             done = true;
+            wait_cycles = 0;
         } else {
-            ESP_LOGI(TAG, "ecran auto: fara HTTP dupa F, reincerc");
-            vTaskDelay(pdMS_TO_TICKS(5000));
+            s_scr_state = 5;
+            vTaskDelay(pdMS_TO_TICKS(3000));
+            wait_cycles = 0;
         }
     }
 }
@@ -1370,7 +1407,8 @@ void eem_start(void)
     tusb_cfg.descriptor.full_speed_config = s_usb_iad ? s_cfg_desc_iad : s_cfg_desc;
     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
     auto_screen_load();
-    xTaskCreate(screen_auto_task, "scrauto", 4096, NULL, 3, NULL);
+    if (xTaskCreate(screen_auto_task, "scrauto", 4096, NULL, 3, NULL) != pdPASS)
+        ESP_LOGE(TAG, "scrauto task fail");
     web_start();
     const esp_timer_create_args_t ta = { .callback = stat_cb, .name = "eemstat" };
     esp_timer_handle_t th;

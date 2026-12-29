@@ -761,6 +761,7 @@ void app_main(void)
     ota_init();
     s_wifi_q = xQueueCreate(4, sizeof(int));
     xTaskCreate(wifi_ctl_task, "wifictl", 4096, NULL, 5, NULL);
+    eem_sd_init();
     wifi_start();
     ble_srv_init();
     unit_proxy_start();

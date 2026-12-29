@@ -11,7 +11,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
-/** Server HTTP minimal pentru portalul de pe telefon (dashboard + notificari). */
+/** Server HTTP minimal pentru portalul de pe telefon (pagina unit + notificari). */
 final class PortalServer {
     private static final int PORT = 8080;
     private static ServerSocket server;
@@ -171,7 +171,7 @@ final class PortalServer {
             String type = "text/html; charset=utf-8";
             int code = 200;
             if (path.startsWith("/2/widgetengine/")) {
-                body = "{\"main\":\"/dashboard.html\"}";
+                body = "{\"main\":\"/unit.html\"}";
                 type = "application/json; charset=utf-8";
             } else if (path.equals("/api/notifications")) {
                 body = NotifService.json();
@@ -191,9 +191,9 @@ final class PortalServer {
                 type = "application/json; charset=utf-8";
             } else if (path.equals("/diag.html")) {
                 body = asset("portal/diag.html");
-            } else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/index.html")
-                    || path.equals("/portal") || path.equals("/portal/")) {
-                body = asset("portal/dashboard.html");
+            } else if (path.equals("/") || path.equals("/dashboard.html") || path.equals("/unit.html")
+                    || path.equals("/index.html") || path.equals("/portal") || path.equals("/portal/")) {
+                body = asset("portal/unit.html");
             } else if (path.equals("/favicon.ico")) {
                 code = 204;
                 body = "";

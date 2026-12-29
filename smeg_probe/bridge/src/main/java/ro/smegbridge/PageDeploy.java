@@ -14,13 +14,11 @@ final class PageDeploy {
         if (s != null && !s.trim().isEmpty()) return s.trim();
         String pan = Net.panIp();
         if (pan != null) return pan;
-        if (isUnitStyle(c)) return "192.168.0.2";   // fara PAN: dongle-ul ESP
-        String loc = Net.localIp();
-        return loc == null ? "10.165.237.41" : loc;
+        return "192.168.0.2";   // fara PAN: dongle-ul ESP
     }
 
     static String portalUrl(Context c) {
-        return "http://" + pageIp(c) + ":8080" + (isUnitStyle(c) ? "/unit.html" : "/dashboard.html");
+        return "http://" + pageIp(c) + ":8080/unit.html";
     }
 
     /** Valoarea pentru up_config.internet.URL_Proxy; "" = fara proxy. */
@@ -60,13 +58,17 @@ final class PageDeploy {
 
     /** Scrie URL_Proxy pe unitate; gol = sterge proxy-ul (browserul cere direct). */
     static String applyProxy(Context c, StringBuilder log) {
+        return applyProxy(c, null, null, log);
+    }
+
+    static String applyProxy(Context c, android.net.Network net, String espHost, StringBuilder log) {
         String v = proxyValue(c);
         log.append("Proxy URL_Proxy = ").append(v.isEmpty() ? "(gol / fara proxy)" : v).append("\n");
         String suf = String.valueOf(System.currentTimeMillis() % 100000);
         String setCmd = "taskSpawn(\"tPx" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_Proxy\", \"" + v + "\", 0)";
-        log.append("proxy: ").append(shortOut(runUnit(c, setCmd, 4000))).append("\n");
+        log.append("proxy: ").append(shortOut(runUnitVia(c, net, espHost, setCmd, 4000))).append("\n");
         String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
-        log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
+        log.append("save db: ").append(shortOut(runUnitVia(c, net, espHost, saveCmd, 4000))).append("\n");
         try { Thread.sleep(400); } catch (InterruptedException ignored) { }
         return log.toString();
     }
@@ -90,41 +92,16 @@ final class PageDeploy {
         return Bt.prefs(c).getString("unit_ip", "");
     }
 
-    private static boolean isUnitStyle(Context c) {
-        return "unit".equals(Bt.prefs(c).getString("page_style", "classic"));
-    }
-
-    private static boolean isWide(Context c) {
-        return Bt.prefs(c).getBoolean("page_wide", false);
-    }
-
-    static String styleLabel(Context c) {
-        return "Stil pagina: " + (isUnitStyle(c) ? "Unit (stil unitate)" : "Clasic (dashboard)");
-    }
-
-    static String wideLabel(Context c) {
-        return "Layout unit: " + (isWide(c) ? "LAT" : "NORMAL");
-    }
-
-    static void toggleStyle(Context c) {
-        Bt.prefs(c).edit().putString("page_style", isUnitStyle(c) ? "classic" : "unit").apply();
-    }
-
-    static void toggleWide(Context c) {
-        Bt.prefs(c).edit().putBoolean("page_wide", !isWide(c)).apply();
-    }
-
     static String localPage(Context c, String ip) {
-        try (InputStream in = c.getAssets().open(isUnitStyle(c) ? "portal/unit.html" : "portal/dashboard.html")) {
+        try (InputStream in = c.getAssets().open("portal/unit.html")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
             String html = bo.toString("UTF-8");
-            if (ip == null || ip.trim().isEmpty()) ip = "10.165.237.41";
+            if (ip == null || ip.trim().isEmpty()) ip = "192.168.0.2";
             String out = html.replaceAll("var B='[^']*';", "var B='http://" + ip + ":8080';");
-            int pb = isUnitStyle(c) ? PortalServer.UNIT_BUILD : PortalServer.PAGE_BUILD;
-            out = out.replaceAll("var PB=\\d+;", "var PB=" + pb + ";");
+            out = out.replaceAll("var PB=\\d+;", "var PB=" + PortalServer.UNIT_BUILD + ";");
             android.content.SharedPreferences p = Bt.prefs(c);
             int top = p.getInt("top_offset", 62);
             int left = p.getInt("left_offset", 56);
@@ -134,7 +111,7 @@ final class PageDeploy {
             out = out.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + left + ";");
             out = out.replaceAll("var BOTP=\\d+;", "var BOTP=" + bot + ";");
             out = out.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + right + ";");
-            if (isUnitStyle(c) && isWide(c)) out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
+            out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
             return out;
         } catch (Exception e) {
             return "<html><body>Eroare pagina: " + e + "</body></html>";
@@ -196,6 +173,50 @@ final class PageDeploy {
         log.append("--- version ---\n").append(shortOut(runUnit(c, "version", 2500))).append("\n");
         log.append("--- /USER_DATA/internet_user ---\n")
            .append(shortOut(runUnit(c, "ll(\"/USER_DATA/internet_user\",1)", 4000))).append("\n");
+        return log.toString();
+    }
+
+    private static String runUnitVia(Context c, android.net.Network net, String espHost, String cmd, int ms) {
+        if (net != null) return Telnet.runNet(net, espHost == null || espHost.isEmpty() ? EspAp.host(c) : espHost, 2323, cmd, ms);
+        return runUnit(c, cmd, ms);
+    }
+
+    static boolean uploadPageToEsp(Context c, android.net.Network net, String html, StringBuilder log) {
+        try {
+            String url = EspAp.base(c) + "/api/upload?name=our.html";
+            String r = EspAp.post(net, url, html.getBytes("UTF-8"), "text/html; charset=utf-8", null);
+            log.append("scriu our.html in cardul ESP (").append(html.length()).append(" B): ").append(shortOut(r)).append("\n");
+            return r != null && r.contains("\"ok\":true");
+        } catch (Exception e) {
+            log.append("Eroare upload card ESP: ").append(e).append("\n");
+            return false;
+        }
+    }
+
+    static String deployFromCard(Context c, android.net.Network net, String espHost, StringBuilder log) {
+        log.append("Tinta: ").append(net != null ? (espHost + ":2323 (ESP AP proxy)") : targetLabel(c)).append("\n");
+        String bd = runUnitVia(c, net, espHost, "ll(\"/bd0\",1)", 5000);
+        if (bd == null || !bd.toLowerCase().contains("our.html")) {
+            log.append("Nu gasesc /bd0/our.html pe cardul ESP. Verifica modul SMEG Composite + cardul in dongle.\n");
+            return log.toString();
+        }
+        log.append("Card OK: /bd0/our.html prezent.\n");
+        log.append("mkdir: ").append(shortOut(runUnitVia(c, net, espHost, "mkdir(\"/USER_DATA/internet_user\")", 4000))).append("\n");
+        log.append("backup: ").append(shortOut(runUnitVia(c, net, espHost,
+                "cp(\"/USER_DATA/internet_user/our.html\",\"/USER_DATA/internet_user/our.bak\")", 8000))).append("\n");
+        log.append("copiez din card in unitate...\n");
+        log.append("cp: ").append(shortOut(runUnitVia(c, net, espHost,
+                "cp(\"/bd0/our.html\",\"/USER_DATA/internet_user/our.html\")", 20000))).append("\n");
+        log.append("ll: ").append(shortOut(runUnitVia(c, net, espHost,
+                "ll(\"/USER_DATA/internet_user\",1)", 5000))).append("\n");
+        String suf = String.valueOf(System.currentTimeMillis() % 100000);
+        String setCmd = "taskSpawn(\"tUrl" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", \"/USER_DATA/internet_user/our.html\", 0)";
+        log.append("portal: ").append(shortOut(runUnitVia(c, net, espHost, setCmd, 4000))).append("\n");
+        String saveCmd = "taskSpawn(\"tDbSave" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
+        log.append("save db: ").append(shortOut(runUnitVia(c, net, espHost, saveCmd, 4000))).append("\n");
+        try { Thread.sleep(600); } catch (InterruptedException ignored) { }
+        applyProxy(c, net, espHost, log);
+        log.append("Gata. Redeschide Internet pe unitate (sau reboot).\n");
         return log.toString();
     }
 

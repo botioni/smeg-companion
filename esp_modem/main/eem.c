@@ -19,6 +19,8 @@
 #include "driver/sdmmc_host.h"
 #include "driver/sdmmc_types.h"
 #include "sdmmc_cmd.h"
+#include "esp_vfs_fat.h"
+#include "freertos/semphr.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tusb.h"
@@ -35,7 +37,7 @@ static const char *TAG = "eem";
 #define FRAME_MAX    1514
 
 // ---------------- descriptori ----------------
-static int s_usb_test = 0;
+static int s_usb_test = 1;
 
 int eem_usb_test_mode(void) { return s_usb_test; }
 
@@ -52,10 +54,10 @@ void eem_set_usb_test_mode(int test)
 
 static void usb_test_load(void)
 {
-    uint8_t v = 0;
+    uint8_t v = 1;
     nvs_handle_t h;
     if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "usb_test", &v);
+        if (nvs_get_u8(h, "usb_test", &v) != ESP_OK) v = 1;
         nvs_close(h);
     }
     s_usb_test = v ? 1 : 0;
@@ -304,54 +306,77 @@ static uint32_t s_msc_tag;
 static uint32_t s_msc_want, s_msc_total, s_msc_done, s_msc_residue;
 static uint32_t s_msc_lba, s_msc_blocks;
 static bool s_msc_is_read, s_msc_small;
-static bool s_sd_host_init, s_sd_tried;
+static bool s_sd_tried;
 static int64_t s_sd_try_us;
-static sdmmc_card_t s_sd_card;
+static sdmmc_card_t *s_sd_card;
 static bool s_sd_ok;
+static SemaphoreHandle_t s_sd_mtx;
+#define SD_MOUNT "/sdcard"
 
 static uint32_t be32(const uint8_t *b) { return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3]; }
 
-static bool sd_ensure(void)
+void eem_sd_init(void)
 {
-    if (s_sd_ok) return true;
+    if (!s_sd_mtx) s_sd_mtx = xSemaphoreCreateMutex();
+}
+void eem_sd_lock(void)
+{
+    if (!s_sd_mtx) eem_sd_init();
+    if (s_sd_mtx) xSemaphoreTake(s_sd_mtx, portMAX_DELAY);
+}
+void eem_sd_unlock(void)
+{
+    if (s_sd_mtx) xSemaphoreGive(s_sd_mtx);
+}
+
+static bool sd_ensure_locked(void)
+{
+    if (s_sd_ok && s_sd_card) return true;
     int64_t now = esp_timer_get_time();
     if (s_sd_tried && now - s_sd_try_us < 2000000) return false;
     s_sd_tried = true;
     s_sd_try_us = now;
-    if (!s_sd_host_init) {
-        sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-        host.max_freq_khz = 20000;
-        sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-        slot.clk = GPIO_NUM_12;
-        slot.cmd = GPIO_NUM_16;
-        slot.d0 = GPIO_NUM_14;
-        slot.d1 = GPIO_NUM_17;
-        slot.d2 = GPIO_NUM_21;
-        slot.d3 = GPIO_NUM_18;
-        slot.width = 4;
-        slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
-        esp_err_t e = sdmmc_host_init();
-        if (e == ESP_OK) e = sdmmc_host_init_slot(SDMMC_HOST_SLOT_1, &slot);
-        if (e != ESP_OK) {
-            ESP_LOGW(TAG, "SD host init err %d", (int)e);
-            return false;
-        }
-        s_sd_host_init = true;
-    }
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.slot = SDMMC_HOST_SLOT_1;
     host.max_freq_khz = 20000;
-    esp_err_t e = sdmmc_card_init(&host, &s_sd_card);
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.clk = GPIO_NUM_12;
+    slot.cmd = GPIO_NUM_16;
+    slot.d0 = GPIO_NUM_14;
+    slot.d1 = GPIO_NUM_17;
+    slot.d2 = GPIO_NUM_21;
+    slot.d3 = GPIO_NUM_18;
+    slot.width = 4;
+    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+    esp_vfs_fat_sdmmc_mount_config_t mc = {
+        .format_if_mount_failed = false,
+        .max_files = 5,
+        .allocation_unit_size = 16 * 1024,
+    };
+    sdmmc_card_t *card = NULL;
+    esp_err_t e = esp_vfs_fat_sdmmc_mount(SD_MOUNT, &host, &slot, &mc, &card);
     if (e != ESP_OK) {
-        ESP_LOGW(TAG, "SD card init err %d", (int)e);
+        ESP_LOGW(TAG, "SD/FATFS mount err %d", (int)e);
         return false;
     }
-    if (s_sd_card.csd.capacity <= 0) {
+    if (!card || card->csd.capacity <= 0) {
         ESP_LOGW(TAG, "SD card fara capacitate");
         return false;
     }
+    s_sd_card = card;
     s_sd_ok = true;
-    ESP_LOGI(TAG, "SD OK: %d sectoare x %d B", s_sd_card.csd.capacity, s_sd_card.csd.sector_size);
+    ESP_LOGI(TAG, "SD OK: %d sectoare x %d B (FATFS /sdcard)", card->csd.capacity, card->csd.sector_size);
     return true;
+}
+
+bool eem_sd_ensure_locked(void) { return sd_ensure_locked(); }
+
+static bool sd_ensure(void)
+{
+    eem_sd_lock();
+    bool ok = sd_ensure_locked();
+    eem_sd_unlock();
+    return ok;
 }
 
 static void msc_wait_cbw(uint8_t rhport)
@@ -391,11 +416,13 @@ static void msc_start_in(uint8_t rhport)
     } else {
         uint32_t off = s_msc_done & 511;
         if (off == 0) {
-            if (!s_sd_ok || s_msc_lba >= (uint32_t)s_sd_card.csd.capacity) {
+            if (!s_sd_ok || s_msc_lba >= (uint32_t)s_sd_card->csd.capacity) {
                 s_msc_status = 1; s_sense_key = 5; s_asc = 0x21;
                 msc_send_csw(rhport); return;
             }
-            esp_err_t e = sdmmc_read_sectors(&s_sd_card, s_msc_data, s_msc_lba, 1);
+            eem_sd_lock();
+            esp_err_t e = sdmmc_read_sectors(s_sd_card, s_msc_data, s_msc_lba, 1);
+            eem_sd_unlock();
             if (e != ESP_OK) {
                 ESP_LOGW(TAG, "SD read %u err %d", (unsigned)s_msc_lba, (int)e);
                 s_msc_status = 1; s_sense_key = 3; s_asc = 0x11;
@@ -475,7 +502,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
         break;
     case 0x25: {                                 // READ CAPACITY(10)
         if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
-        uint32_t last = (uint32_t)s_sd_card.csd.capacity - 1;
+        uint32_t last = (uint32_t)s_sd_card->csd.capacity - 1;
         s_msc_data[0] = last >> 24; s_msc_data[1] = last >> 16; s_msc_data[2] = last >> 8; s_msc_data[3] = last;
         s_msc_data[4] = 0; s_msc_data[5] = 0; s_msc_data[6] = 0x02; s_msc_data[7] = 0;
         have = 8; break;
@@ -483,7 +510,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
     case 0x9E: {                                 // SERVICE ACTION IN(16) / READ CAPACITY(16)
         if ((s_cbw[16] & 0x1F) != 0x10) { status = 1; s_sense_key = 5; s_asc = 0x20; break; }
         if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
-        uint64_t last = (uint64_t)((uint32_t)s_sd_card.csd.capacity - 1);
+        uint64_t last = (uint64_t)((uint32_t)s_sd_card->csd.capacity - 1);
         for (int i = 0; i < 8; i++) s_msc_data[i] = (uint8_t)(last >> (56 - 8 * i));
         s_msc_data[8] = 0; s_msc_data[9] = 0; s_msc_data[10] = 0x02; s_msc_data[11] = 0;
         have = 32; break;
@@ -500,7 +527,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
         if (op == 0x28) cnt = ((uint32_t)s_cbw[22] << 8) | s_cbw[23];
         else if (op == 0xA8) cnt = be32(s_cbw + 21);
         else cnt = be32(s_cbw + 25);
-        if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card.csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
+        if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card->csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
         uint32_t total = cnt * 512;
         if (s_msc_want && s_msc_want < total) total = s_msc_want;
         s_msc_small = false; s_msc_is_read = true; s_msc_lba = lba; s_msc_blocks = cnt;
@@ -517,7 +544,7 @@ static void msc_command(uint8_t rhport, uint32_t n)
             if (op == 0x2A) cnt = ((uint32_t)s_cbw[22] << 8) | s_cbw[23];
             else if (op == 0xAA) cnt = be32(s_cbw + 21);
             else cnt = be32(s_cbw + 25);
-            if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card.csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
+            if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card->csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
             uint32_t total = cnt * 512;
             if (s_msc_want < total) total = s_msc_want;
             s_msc_small = false; s_msc_is_read = false; s_msc_lba = lba; s_msc_blocks = cnt;
@@ -565,8 +592,10 @@ static void msc_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
         if (res != XFER_RESULT_SUCCESS) { s_msc_status = 1; s_msc_residue = s_msc_want; msc_send_csw(rhport); return; }
         if (!s_msc_small) {
             // write block (n poate fi <512 doar daca host a trimis scurt)
-            if (s_msc_lba >= (uint32_t)s_sd_card.csd.capacity) { s_msc_status = 1; s_sense_key = 5; s_asc = 0x21; msc_send_csw(rhport); return; }
-            esp_err_t e = sdmmc_write_sectors(&s_sd_card, s_msc_data, s_msc_lba, 1);
+            if (s_msc_lba >= (uint32_t)s_sd_card->csd.capacity) { s_msc_status = 1; s_sense_key = 5; s_asc = 0x21; msc_send_csw(rhport); return; }
+            eem_sd_lock();
+            esp_err_t e = sdmmc_write_sectors(s_sd_card, s_msc_data, s_msc_lba, 1);
+            eem_sd_unlock();
             if (e != ESP_OK) { ESP_LOGW(TAG, "SD write %u err %d", (unsigned)s_msc_lba, (int)e); s_msc_status = 1; s_sense_key = 3; s_asc = 0x0C; msc_send_csw(rhport); return; }
             s_msc_lba++;
         }
@@ -718,8 +747,6 @@ static const esp_netif_ip_info_t s_ip = {
 // pagina noastra (make_page.py o genereaza din unit.html)
 extern const char PAGE[] asm("_binary_our_html_start");
 extern const char PAGE_END[] asm("_binary_our_html_end");
-extern const char DASH[] asm("_binary_dash_html_start");
-extern const char DASH_END[] asm("_binary_dash_html_end");
 extern const char DIAG[] asm("_binary_diag_html_start");
 extern const char DIAG_END[] asm("_binary_diag_html_end");
 
@@ -743,15 +770,6 @@ static esp_err_t h_index(httpd_req_t *req)
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, PAGE, PAGE_END - PAGE - 1);
-}
-
-static esp_err_t h_dash(httpd_req_t *req)
-{
-    log_req(req);
-    cors(req);
-    httpd_resp_set_type(req, "text/html; charset=utf-8");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, DASH, DASH_END - DASH - 1);
 }
 
 static esp_err_t h_diag(httpd_req_t *req)
@@ -992,16 +1010,8 @@ static esp_err_t h_pageinfo(httpd_req_t *req)
 {
     log_req(req);
     cJSON *o = cJSON_CreateObject();
-    // p=unit => pagina unit; altfel dashboard
-    char q[128], p[16] = "";
-    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "p", p, sizeof p);
-    if (strcmp(p, "unit") == 0) {
-        cJSON_AddNumberToObject(o, "build", UNIT_PAGE_BUILD);
-        cJSON_AddStringToObject(o, "url", "/unit.html");
-    } else {
-        cJSON_AddNumberToObject(o, "build", DASH_PAGE_BUILD);
-        cJSON_AddStringToObject(o, "url", "/dashboard.html");
-    }
+    cJSON_AddNumberToObject(o, "build", UNIT_PAGE_BUILD);
+    cJSON_AddStringToObject(o, "url", "/unit.html");
     cJSON_AddBoolToObject(o, "serve", 1);
     return send_json(req, o);
 }
@@ -1022,7 +1032,7 @@ static void web_start(void)
         { .uri = "/",                  .method = HTTP_GET, .handler = h_index },
         { .uri = "/index.html",        .method = HTTP_GET, .handler = h_index },
         { .uri = "/unit.html",         .method = HTTP_GET, .handler = h_index },
-        { .uri = "/dashboard.html",    .method = HTTP_GET, .handler = h_dash },
+        { .uri = "/dashboard.html",    .method = HTTP_GET, .handler = h_index },
         { .uri = "/diag.html",         .method = HTTP_GET, .handler = h_diag },
         { .uri = "/api/status",        .method = HTTP_GET, .handler = h_status },
         { .uri = "/api/notifications", .method = HTTP_GET, .handler = h_notifications },

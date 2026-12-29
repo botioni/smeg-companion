@@ -24,6 +24,11 @@
 #include "web_page.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "eem.h"
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <errno.h>
 
 int smeg_usb_connected(void);
 
@@ -445,6 +450,188 @@ static esp_err_t http_logs(httpd_req_t *req)
     return r;
 }
 
+
+// ---------------- fisiere pe card SD (prin WiFi AP) ----------------
+static bool sd_safe_name(const char *in, char *out, size_t outsz)
+{
+    if (!in || !in[0]) return false;
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p; p++) {
+        unsigned char c = *p;
+        if (c < 0x20 || c == 0x7f) continue;
+        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') continue;
+        if (o + 1 >= outsz) return false;
+        out[o++] = (char)c;
+    }
+    out[o] = 0;
+    if (o == 0) return false;
+    if (strcmp(out, ".") == 0 || strcmp(out, "..") == 0) return false;
+    return true;
+}
+
+static bool sd_safe_dir(const char *in, char *out, size_t outsz)
+{
+    if (!in || !in[0]) { out[0] = 0; return true; }
+    size_t o = 0;
+    const char *p = in;
+    while (*p == '/') p++;
+    while (*p) {
+        const char *e = strchr(p, '/');
+        size_t l = e ? (size_t)(e - p) : strlen(p);
+        if (l == 0) { if (e) { p = e + 1; continue; } break; }
+        if (l > 48) return false;
+        if ((l == 1 && p[0] == '.') || (l == 2 && p[0] == '.' && p[1] == '.')) return false;
+        for (size_t i = 0; i < l; i++) {
+            unsigned char c = (unsigned char)p[i];
+            if (c < 0x20 || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') return false;
+        }
+        if (o && o + 1 < outsz) out[o++] = '/';
+        if (o + l >= outsz) return false;
+        memcpy(out + o, p, l); o += l;
+        if (!e) break;
+        p = e + 1;
+    }
+    out[o] = 0;
+    return true;
+}
+
+static bool sd_mkdirs_locked(const char *rel)
+{
+    if (!rel || !rel[0]) return true;
+    char path[160] = "/sdcard";
+    const char *p = rel;
+    while (*p) {
+        const char *e = strchr(p, '/');
+        size_t l = e ? (size_t)(e - p) : strlen(p);
+        if (l == 0) { if (e) { p = e + 1; continue; } break; }
+        if (strlen(path) + 1 + l >= sizeof path) return false;
+        strcat(path, "/");
+        strncat(path, p, l);
+        struct stat st;
+        if (stat(path, &st) != 0) {
+            if (mkdir(path, 0777) != 0 && errno != EEXIST) return false;
+        }
+        if (!e) break;
+        p = e + 1;
+    }
+    return true;
+}
+
+static esp_err_t http_upload(httpd_req_t *req)
+{
+    smeg_crumb("h_upload");
+    if (req->method != HTTP_POST) {
+        httpd_resp_set_status(req, "405 Method Not Allowed");
+        return httpd_resp_sendstr(req, "POST only");
+    }
+    char qname[180] = "", qdir[120] = "", name[160] = "", sdir[120] = "", path[320];
+    if (!get_param(req, "name", qname, sizeof qname) || !sd_safe_name(qname, name, sizeof name)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "nume invalid");
+    }
+    if (!get_param(req, "dir", qdir, sizeof qdir)) qdir[0] = 0;
+    if (!sd_safe_dir(qdir, sdir, sizeof sdir)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "folder invalid");
+    }
+    if (req->content_len <= 0) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "fisier gol");
+    }
+    snprintf(path, sizeof path, "/sdcard/%s%s%s", sdir[0] ? sdir : "", sdir[0] ? "/" : "", name);
+    ESP_LOGI(TAG, "HTTP80 /api/upload %s len=%d", path, req->content_len);
+
+    eem_sd_lock();
+    bool ready = eem_sd_ensure_locked();
+    if (ready && sdir[0]) ready = sd_mkdirs_locked(sdir);
+    FILE *f = ready ? fopen(path, "wb") : NULL;
+    eem_sd_unlock();
+    if (!f) {
+        ESP_LOGE(TAG, "upload: nu pot deschide %s (card?)", path);
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"card\"}");
+    }
+    uint8_t *buf = malloc(8192);
+    if (!buf) { eem_sd_lock(); fclose(f); eem_sd_unlock(); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
+    int remaining = (int)req->content_len;
+    int written = 0;
+    bool ok = true;
+    while (remaining > 0) {
+        int to_read = remaining > 8192 ? 8192 : remaining;
+        int r = httpd_req_recv(req, (char *)buf, to_read);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { ok = false; break; }
+        eem_sd_lock();
+        size_t w = fwrite(buf, 1, (size_t)r, f);
+        eem_sd_unlock();
+        if (w != (size_t)r) { ok = false; break; }
+        written += r;
+        remaining -= r;
+    }
+    free(buf);
+    eem_sd_lock();
+    if (fflush(f) != 0) ok = false;
+    if (fclose(f) != 0) ok = false;
+    eem_sd_unlock();
+    if (!ok || written != (int)req->content_len) {
+        ESP_LOGE(TAG, "upload fail %s written=%d/%d", path, written, (int)req->content_len);
+        unlink(path);
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"write\"}");
+    }
+    ESP_LOGI(TAG, "upload OK %s (%d B)", path, written);
+    char out[320];
+    char name_j[220];
+    jesc(name_j, sizeof name_j, name);
+    snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"size\":%d}", name_j, written);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    return httpd_resp_sendstr(req, out);
+}
+
+static esp_err_t http_files(httpd_req_t *req)
+{
+    smeg_crumb("h_files");
+    char qdir[120] = "", sdir[120] = "", path[180];
+    if (!get_param(req, "dir", qdir, sizeof qdir)) qdir[0] = 0;
+    if (!sd_safe_dir(qdir, sdir, sizeof sdir)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"dir\"}");
+    }
+    snprintf(path, sizeof path, "/sdcard%s%s", sdir[0] ? "/" : "", sdir);
+    eem_sd_lock();
+    bool ready = eem_sd_ensure_locked();
+    DIR *d = ready ? opendir(path) : NULL;
+    eem_sd_unlock();
+    if (!d) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"open\"}");
+    }
+    char *out = malloc(16384);
+    if (!out) { closedir(d); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
+    size_t len = 0;
+    json_app(out, 16384, &len, "{\"ok\":true,\"dir\":\"%s\",\"items\":[", sdir);
+    int n = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL && n < 120) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        char full[600]; struct stat st;
+        snprintf(full, sizeof full, "%s/%s", path, de->d_name);
+        eem_sd_lock(); int sr = stat(full, &st); eem_sd_unlock();
+        long long sz = sr == 0 ? (long long)st.st_size : -1;
+        int isdir = sr == 0 && S_ISDIR(st.st_mode);
+        char nj[220]; jesc(nj, sizeof nj, de->d_name);
+        json_app(out, 16384, &len, "%s{\"name\":\"%s\",\"size\":%lld,\"dir\":%d}", n ? "," : "", nj, sz, isdir);
+        n++;
+    }
+    closedir(d);
+    json_app(out, 16384, &len, "]}");
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, out, len);
+    free(out);
+    return r;
+}
+
 static esp_err_t http_ota(httpd_req_t *req)
 {
     smeg_crumb("h_ota");
@@ -506,7 +693,7 @@ void wifi_cfg_start_http(void)
     cfg.lru_purge_enable = true;
     cfg.stack_size = 8192;
     cfg.max_open_sockets = 4;
-    cfg.max_uri_handlers = 14;
+    cfg.max_uri_handlers = 18;
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     if (httpd_start(&s_srv, &cfg) != ESP_OK) {
         ESP_LOGW(TAG, "httpd start fail");
@@ -521,6 +708,8 @@ void wifi_cfg_start_http(void)
     httpd_uri_t u6 = { .uri = "/api/phone", .method = HTTP_GET, .handler = http_phone };
     httpd_uri_t u7 = { .uri = "/api/scan", .method = HTTP_GET, .handler = http_scan };
     httpd_uri_t u8 = { .uri = "/api/logs", .method = HTTP_GET, .handler = http_logs };
+    httpd_uri_t u10 = { .uri = "/api/upload", .method = HTTP_POST, .handler = http_upload };
+    httpd_uri_t u11 = { .uri = "/api/files", .method = HTTP_GET, .handler = http_files };
     httpd_uri_t u9 = { .uri = "/*", .method = HTTP_GET, .handler = http_notfound };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
@@ -530,6 +719,8 @@ void wifi_cfg_start_http(void)
     httpd_register_uri_handler(s_srv, &u6);
     httpd_register_uri_handler(s_srv, &u7);
     httpd_register_uri_handler(s_srv, &u8);
+    httpd_register_uri_handler(s_srv, &u10);
+    httpd_register_uri_handler(s_srv, &u11);
     httpd_register_uri_handler(s_srv, &u9);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }

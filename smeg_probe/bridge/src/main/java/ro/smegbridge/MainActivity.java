@@ -175,29 +175,33 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
             catch (Exception ignored) { }
         }), lp(6, 4));
-        final android.widget.Button wifiEspBtn = button(wifiEspLabel(), false, () -> { });
-        wifiEspBtn.setOnClickListener(v -> {
-            boolean cur = Bt.prefs(this).getBoolean("esp_wifi_on", true);
-            boolean nxt = !cur;
-            Bt.prefs(this).edit().putBoolean("esp_wifi_on", nxt).apply();
-            PortalServer.sendWifiCmd(nxt ? 1 : 0);
-            wifiEspBtn.setText(wifiEspLabel());
-            toast(nxt ? "WiFi ESP: pornit - comanda prin BLE (~3s)" : "WiFi ESP: oprit - comanda prin BLE (~3s)");
+        android.widget.Switch wifiSw = new android.widget.Switch(this);
+        wifiSw.setText("WiFi ESP (AP)");
+        wifiSw.setTextColor(TEXT);
+        wifiSw.setTextSize(13);
+        wifiSw.setChecked(Bt.prefs(this).getBoolean("esp_wifi_on", true));
+        wifiSw.setOnCheckedChangeListener((btn, on) -> {
+            Bt.prefs(this).edit().putBoolean("esp_wifi_on", on).apply();
+            PortalServer.sendWifiCmd(on ? 1 : 0);
+            toast(on ? "WiFi ESP: pornit - comanda prin BLE (~3s)" : "WiFi ESP: oprit - comanda prin BLE (~3s)");
         });
-        root.addView(wifiEspBtn, lp(6, 4));
-        final android.widget.Button usbModeBtn = button(usbModeLabel(), false, () -> { });
-        usbModeBtn.setOnClickListener(v -> {
-            boolean cur = Bt.prefs(this).getBoolean("esp_usb_test", false);
-            boolean nxt = !cur;
-            Bt.prefs(this).edit().putBoolean("esp_usb_test", nxt).apply();
-            PortalServer.sendUsbMode(nxt ? 1 : 0);
-            usbModeBtn.setText(usbModeLabel());
-            toast(nxt ? "USB mod: TEST (VID generic) - ESP reporneste (~3s)"
-                      : "USB mod: CHEIE PSA normal - ESP reporneste (~3s)");
+        root.addView(wifiSw, lp(6, 4));
+        android.widget.Switch usbSw = new android.widget.Switch(this);
+        usbSw.setText("Cheie PSA 243a:0001 (OFF = SMEG Composite)");
+        usbSw.setTextColor(TEXT);
+        usbSw.setTextSize(13);
+        usbSw.setChecked(!Bt.prefs(this).getBoolean("esp_usb_test", true));
+        usbSw.setOnCheckedChangeListener((btn, on) -> {
+            boolean test = !on;
+            Bt.prefs(this).edit().putBoolean("esp_usb_test", test).apply();
+            PortalServer.sendUsbMode(test ? 1 : 0);
+            toast(on ? "USB: CHEIE PSA normal - ESP reporneste (~3s)"
+                     : "USB: SMEG Composite (implicit) - ESP reporneste (~3s)");
         });
-        root.addView(usbModeBtn, lp(6, 4));
+        root.addView(usbSw, lp(0, 4));
+        root.addView(button("Muzica pe card (WiFi)", true, this::pickMusic), lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
-        root.addView(button("Pagina unitate: schimbare / revenire (telnet + stick)", true, this::showPageDialog), lp(6, 16));
+        root.addView(button("Pagina unitate: scrie in ESP + instaleaza (WiFi)", true, this::showPageDialog), lp(6, 16));
 
         // location card
         LinearLayout loc = new LinearLayout(this);
@@ -622,7 +626,13 @@ public class MainActivity extends Activity {
     private android.widget.Button otaCloseBtn;
     private volatile boolean otaRunning = false;
     private static final int REQ_TREE = 79;
+    private static final int REQ_MUSIC = 80;
     private String pendingName, pendingContent;
+    private Dialog upDlg;
+    private android.widget.ProgressBar upBar;
+    private TextView upPct, upStep, upLog;
+    private android.widget.Button upCloseBtn;
+    private volatile boolean upRunning = false;
 
     private void espSay(String s) {
         ui.post(() -> { if (espStatus != null) espStatus.setText(s); });
@@ -1011,6 +1021,174 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------- Muzica telefon -> card ESP (WiFi AP) ----------------
+    private void pickMusic() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("audio/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(i, REQ_MUSIC); }
+        catch (Exception e) { toast("Nu pot deschide selectorul de muzica: " + e); }
+    }
+
+    private static final class UpItem { android.net.Uri uri; String name; }
+    private java.util.List<UpItem> pendingMusic;
+
+    private void musicUi(int pct, String step, String logAdd, boolean fail) {
+        ui.post(() -> {
+            if (upBar != null) {
+                if (pct >= 0) upBar.setProgress(Math.min(100, pct));
+                upBar.setProgressTintList(android.content.res.ColorStateList.valueOf(
+                        fail ? 0xFFFF6B6B : (pct >= 100 ? 0xFF37D67A : 0xFF38BDF8)));
+            }
+            if (upPct != null) {
+                upPct.setText(pct < 0 ? "--" : pct + "%");
+                upPct.setTextColor(fail ? 0xFFFF8A8A : (pct >= 100 ? 0xFF37D67A : 0xFFE8F2FB));
+            }
+            if (step != null && upStep != null) upStep.setText(step);
+            if (logAdd != null && upLog != null) {
+                CharSequence cur = upLog.getText();
+                upLog.setText((cur == null ? "" : cur.toString()) + logAdd + "\n");
+            }
+        });
+    }
+
+    private void musicFinish(boolean fail) {
+        upRunning = false;
+        ui.post(() -> {
+            if (upDlg != null) upDlg.setCancelable(true);
+            if (upCloseBtn != null) { upCloseBtn.setEnabled(true); upCloseBtn.setAlpha(1f); }
+        });
+    }
+
+    private void musicFail(String msg) {
+        musicUi(-1, "Eroare transfer muzica", "Eroare: " + msg, true);
+        musicFinish(true);
+    }
+
+    private void startMusicUpload(java.util.List<UpItem> items) {
+        pendingMusic = items;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        upStep = label("Pregatesc transferul...", 14, TEXT, true);
+        box.addView(upStep, lp(0, 10));
+        upBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        upBar.setMax(100);
+        upBar.setProgress(0);
+        upBar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF38BDF8));
+        box.addView(upBar, new LinearLayout.LayoutParams(-1, dp(12)));
+        upPct = label("0%", 26, TEXT, true);
+        upPct.setGravity(Gravity.CENTER);
+        box.addView(upPct, lp(6, 8));
+        upLog = label("", 11, TEXT, false);
+        upLog.setTypeface(Typeface.MONOSPACE);
+        upLog.setTextIsSelectable(true);
+        upLog.setBackground(bg(0xFF050D16, 10));
+        upLog.setPadding(dp(10), dp(8), dp(10), dp(8));
+        upLog.setLineSpacing(0, 1.2f);
+        upLog.setMinHeight(dp(100));
+        box.addView(upLog, lp(0, 10));
+        upCloseBtn = button("Inchide", false, () -> { if (upDlg != null) upDlg.dismiss(); });
+        upCloseBtn.setEnabled(false);
+        upCloseBtn.setAlpha(0.4f);
+        box.addView(upCloseBtn, lp(0, 4));
+        upDlg = darkDialog("Muzica pe card (WiFi)", box);
+        upDlg.setCancelable(false);
+        upDlg.setOnDismissListener(d -> {
+            upBar = null; upPct = null; upStep = null; upLog = null; upCloseBtn = null; upDlg = null;
+            espRelease();
+        });
+        upDlg.show();
+        upRunning = true;
+
+        EspAction start = net -> new Thread(() -> runMusicUpload(net, items), "music-up").start();
+        if (EspAp.vpnActive(this) || !EspAp.autoAp(this)) {
+            start.run(null);
+        } else if (espNet != null) {
+            start.run(espNet);
+        } else {
+            musicUi(1, "Ma conectez la " + espSsid() + "...", "Accepta dialogul Android de conectare la " + espSsid(), false);
+            espRelease();
+            espCb = EspAp.request(this, new EspAp.Cb() {
+                @Override public void ok(Network net) { espNet = net; start.run(net); }
+                @Override public void fail(String msg) {
+                    espCb = null;
+                    musicFail(msg + "\nDeschide setarile WiFi si alege " + espSsid() + " (parola " + espPass() + ").");
+                }
+            });
+        }
+    }
+
+    private static String musicDisplayName(android.content.ContentResolver cr, android.net.Uri uri) {
+        String name = uri.getLastPathSegment();
+        try (android.database.Cursor c = cr.query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String v = c.getString(0);
+                if (v != null && !v.trim().isEmpty()) name = v;
+            }
+        } catch (Exception ignored) { }
+        return name == null ? "music.mp3" : name;
+    }
+
+    private static byte[] musicReadAll(java.io.InputStream in) throws Exception {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] b = new byte[16384];
+        int n;
+        while ((n = in.read(b)) > 0) {
+            bo.write(b, 0, n);
+            if (bo.size() > 200 * 1024 * 1024) throw new Exception("fisier prea mare (>200 MB)");
+        }
+        return bo.toByteArray();
+    }
+
+    private void runMusicUpload(Network net, java.util.List<UpItem> items) {
+        try {
+            int total = items.size();
+            long doneBytes = 0;
+            musicUi(2, "Conectat la ESP. Trimit " + total + " fisier(e) in /Music...", "Tinta: " + espBase() + "/api/upload?dir=Music", false);
+            for (int i = 0; i < total; i++) {
+                UpItem it = items.get(i);
+                String name = it.name;
+                byte[] data;
+                try (java.io.InputStream in = getContentResolver().openInputStream(it.uri)) {
+                    if (in == null) throw new Exception("nu pot citi " + name);
+                    data = musicReadAll(in);
+                }
+                final int idx = i + 1;
+                final int kb = data.length / 1024;
+                musicUi((int) (5 + doneBytes * 5 / Math.max(1, total * 1024L)), "Fisier " + idx + "/" + total + ": " + name + " (" + kb + " KB)", "Trimit " + name + " (" + kb + " KB)...", false);
+                String url = espBase() + "/api/upload?dir=Music&name=" + java.net.URLEncoder.encode(name, "UTF-8");
+                final int[] lastPct = {-1};
+                final long[] lastUi = {0};
+                final long baseDone = doneBytes;
+                final long totalApprox = total; // pentru text
+                String resp = EspAp.post(net, url, data, "application/octet-stream", (sent, len) -> {
+                    int pct = len <= 0 ? 100 : (int) ((long) sent * 100 / len);
+                    long now = System.currentTimeMillis();
+                    if (pct != lastPct[0] && (pct >= 100 || now - lastUi[0] >= 150 || pct - lastPct[0] >= 2)) {
+                        lastPct[0] = pct;
+                        lastUi[0] = now;
+                        final int pp = pct;
+                        ui.post(() -> {
+                            if (upBar != null) upBar.setProgress(pp);
+                            if (upPct != null) upPct.setText(pp + "%");
+                            if (upStep != null) upStep.setText("Fisier " + idx + "/" + total + ": " + name + " - " + pp + "% (" + (sent / 1024) + " / " + kb + " KB)");
+                        });
+                    }
+                });
+                if (resp == null || !resp.contains("\"ok\":true")) throw new Exception("ESP a raspuns: " + resp);
+                doneBytes += data.length;
+                musicUi((int) (5 + doneBytes * 90 / Math.max(1, doneBytes)), "Scris: " + name, "OK " + name + " (" + kb + " KB)", false);
+            }
+            musicUi(100, "Gata! " + total + " fisier(e) scrise in /Music pe card.", "Poti selecta muzica din unitate (sursa USB).", false);
+            musicFinish(false);
+        } catch (Exception e) {
+            String extra = EspAp.vpnActive(this) ? "\nEsti conectat la WiFi-ul " + espSsid() + "?" : "";
+            musicFail(e + extra + "\n\nVerifica dongle-ul (ESP v0.36+ cu /api/upload) si WiFi-ul SMEG-MODEM.");
+        }
+    }
+
     @Override protected void onDestroy() {
         espRelease();
         super.onDestroy();
@@ -1074,12 +1252,11 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
 
         String ip = PageDeploy.unitIp(this);
-        String note = "Pagina unitate: telnet (port 23) + stick USB (/bd0/our.html).\n"
-                + "Unitate: " + (ip == null || ip.isEmpty() ? "(necunoscuta - pasul 1)" : ip)
-                + "  |  IP pagina: " + PageDeploy.pageIp(this) + "\n"
-                + "Ordine: 1 Cauta unitatea -> 2 Exporta our.html pe stick -> 3 Instaleaza de pe stick "
-                + "(face backup automat) -> 4 Revino la original.\n"
-                + "Sau direct: Portal direct la pagina servita pe IP-ul ales (Bridge sau ESP).\n";
+        String note = "Pagina unitate (doar stilul nou unit):\n"
+                + "Unitate: " + (ip == null || ip.isEmpty() ? "(necunoscuta)" : ip)
+                + "  |  Card ESP: 192.168.0.2:8080\n"
+                + "Butonul principal: scrie our.html in cardul ESP (WiFi AP) si apoi copiaza /bd0/our.html in unitate\n"
+                + "prin telnet (proxy WiFi ESP -> unitate) + backup automat + URL_PSA_portal.\n";
         pageLog = label(note, 11, TEXT, false);
         pageLog.setTypeface(Typeface.MONOSPACE);
         pageLog.setLineSpacing(0, 1.2f);
@@ -1090,7 +1267,7 @@ public class MainActivity extends Activity {
         box.addView(pageLog, lp(0, 10));
 
         box.addView(button("1. Cauta unitatea (telnet)", false, () -> {
-            pageLogClear("Caut unitatea in reteaua PAN...\n");
+            pageLogClear("Caut unitatea...\n");
             new Thread(() -> {
                 StringBuilder lg = new StringBuilder();
                 try { PageDeploy.checkUnit(getApplicationContext(), lg); }
@@ -1099,32 +1276,47 @@ public class MainActivity extends Activity {
             }, "page-check").start();
         }), lp(0, 8));
 
-        box.addView(button("2. Exporta pagina pe stick USB (our.html)", false, () -> {
-            String ip2 = PageDeploy.pageIp(this);
-            String html = PageDeploy.localPage(this, ip2);
+        box.addView(button("2. Scrie our.html in ESP + instaleaza in unitate (WiFi)", true, () -> {
+            pageLogClear("Pregatesc pagina unit (stil unit)...\n");
+            final String html = PageDeploy.localPage(getApplicationContext(), "192.168.0.2");
             if (html == null || html.length() < 1000) { toast("Pagina goala - nu scriu."); return; }
-            exportToStick("our.html", html);
-            pageLogClear(pageLog.getText() + "\nAlege stick-ul USB in fereastra care se deschide...\n"
-                    + "IP in pagina: " + ip2 + "\nMarime: " + html.length() + " B\n");
-            toast("Alege stick-ul USB");
+            EspAction start = net -> new Thread(() -> {
+                StringBuilder lg = new StringBuilder();
+                try {
+                    pageLogAppend("Trimit our.html pe cardul ESP (" + html.length() + " B)...\n");
+                    if (!PageDeploy.uploadPageToEsp(getApplicationContext(), net, html, lg)) {
+                        pageLogAppend(lg.toString() + "\nEroare: nu am putut scrie pe card.\n");
+                        return;
+                    }
+                    pageLogAppend(lg.toString() + "\nInstalez din card in unitate...\n");
+                    PageDeploy.deployFromCard(getApplicationContext(), net, EspAp.host(getApplicationContext()), lg);
+                    pageLogAppend(lg.toString());
+                } catch (Exception e) {
+                    pageLogAppend(lg.toString() + "\nEroare: " + e + "\n");
+                } finally {
+                    ui.post(() -> espRelease());
+                }
+            }, "page-card").start();
+            if (EspAp.vpnActive(this) || !EspAp.autoAp(this)) {
+                start.run(null);
+            } else if (espNet != null) {
+                start.run(espNet);
+            } else {
+                pageLogAppend(pageLog.getText() + "\nMa conectez la " + espSsid() + "... accepta dialogul Android.\n");
+                espRelease();
+                espCb = EspAp.request(this, new EspAp.Cb() {
+                    @Override public void ok(Network net) {
+                        espNet = net;
+                        start.run(net);
+                    }
+                    @Override public void fail(String msg) {
+                        espCb = null;
+                        pageLogAppend(pageLog.getText() + "\nEroare retea ESP: " + msg + "\n");
+                    }
+                });
+            }
         }), lp(0, 8));
 
-        android.widget.Button styleBtn = button(PageDeploy.styleLabel(this), false, () -> { });
-        styleBtn.setOnClickListener(v -> {
-            PageDeploy.toggleStyle(this);
-            styleBtn.setText(PageDeploy.styleLabel(this));
-            toast("Stil schimbat - exporta din nou pe stick.");
-        });
-        box.addView(styleBtn, lp(0, 8));
-        android.widget.Button wideBtn = button(PageDeploy.wideLabel(this), false, () -> { });
-        wideBtn.setOnClickListener(v -> {
-            PageDeploy.toggleWide(this);
-            wideBtn.setText(PageDeploy.wideLabel(this));
-            toast("Layout schimbat - exporta din nou pe stick.");
-        });
-        box.addView(wideBtn, lp(0, 8));
-
-        box.addView(button("Seteaza IP pagina", false, this::pageIpDialog), lp(0, 8));
         android.widget.Button proxyBtn = button(PageDeploy.proxyLabel(this), false, () -> { });
         proxyBtn.setOnClickListener(v -> pageProxyDialog(proxyBtn));
         box.addView(proxyBtn, lp(0, 8));
@@ -1139,31 +1331,8 @@ public class MainActivity extends Activity {
                 pageLogAppend(lg.toString());
             }, "page-proxy").start();
         }), lp(0, 8));
-        box.addView(button("3. Instaleaza de pe stick in unitate (cu backup)", true, () -> {
-            pageLogClear("Instalez pagina de pe stick (/bd0/our.html) in unitate...\n");
-            new Thread(() -> {
-                StringBuilder lg = new StringBuilder();
-                try {
-                    lg.append("Instalez pagina de pe stick (/bd0/our.html) in unitate...\n");
-                    PageDeploy.deployFromStick(getApplicationContext(), lg);
-                } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
-                pageLogAppend(lg.toString());
-            }, "page-deploy").start();
-        }), lp(0, 8));
 
-        box.addView(button("3b. Portal direct la pagina servita (IP-ul ales)", false, () -> {
-            pageLogClear("Setez portalul direct la pagina servita pe IP-ul ales...\n");
-            new Thread(() -> {
-                StringBuilder lg = new StringBuilder();
-                try {
-                    lg.append("Setez portalul direct la pagina servita pe IP-ul ales...\n");
-                    PageDeploy.deployDirect(getApplicationContext(), lg);
-                } catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
-                pageLogAppend(lg.toString());
-            }, "page-direct").start();
-        }), lp(0, 8));
-
-        box.addView(button("4. Revino la pagina originala (portal default)", false, () -> {
+        box.addView(button("3. Revino la pagina originala (portal default)", false, () -> {
             pageLogClear("Revine la portalul original al unitatii...\n");
             new Thread(() -> {
                 StringBuilder lg = new StringBuilder();
@@ -1176,9 +1345,7 @@ public class MainActivity extends Activity {
         }), lp(0, 8));
 
         box.addView(button("Consola telnet (comanda pe unitate)", false, this::pageTelnetDialog), lp(0, 8));
-        box.addView(label("Nota: scrierea se face prin copiere pe unitate din stick (/bd0/our.html) - "
-                + "nu prin telnet bucata cu bucata, ca sa nu se blocheze unitatea. "
-                + "Bridge are si /api/sh?cmd=... pentru telnet prin HTTP.", 11, MUTED, false), lp(0, 8));
+        box.addView(label("Nota: pagina se scrie direct pe cardul din dongle prin WiFi AP, apoi se copiaza din /bd0 in unitate prin proxy-ul telnet al ESP.", 11, MUTED, false), lp(0, 8));
         box.addView(button("Inchide", false, () -> { if (pageDlg != null) pageDlg.dismiss(); }), lp(0, 4));
 
         pageDlg = darkDialog("Pagina unitate", box);
@@ -1364,6 +1531,28 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_MUSIC && res == RESULT_OK && data != null) {
+            java.util.List<UpItem> items = new java.util.ArrayList<>();
+            android.content.ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    android.net.Uri u = clip.getItemAt(i).getUri();
+                    if (u == null) continue;
+                    UpItem it = new UpItem();
+                    it.uri = u;
+                    it.name = musicDisplayName(getContentResolver(), u);
+                    items.add(it);
+                }
+            } else if (data.getData() != null) {
+                UpItem it = new UpItem();
+                it.uri = data.getData();
+                it.name = musicDisplayName(getContentResolver(), it.uri);
+                items.add(it);
+            }
+            if (items.isEmpty()) { toast("Niciun fisier selectat."); return; }
+            startMusicUpload(items);
+            return;
+        }
         if (req != REQ_TREE || res != RESULT_OK || data == null || data.getData() == null) return;
         final android.net.Uri tree = data.getData();
         if (!android.provider.DocumentsContract.isTreeUri(tree)) {

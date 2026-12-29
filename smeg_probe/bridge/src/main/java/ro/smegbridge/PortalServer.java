@@ -16,7 +16,7 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 92;
+    static final int PAGE_BUILD = 22;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
     static final int UNIT_BUILD = 22;
     private static ServerSocket server;
@@ -378,21 +378,12 @@ final class PortalServer {
                 }
             }
             else if (path.equals("/api/pageinfo")) {
-                if (qp(query, "p").equals("unit"))
-                    body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\",\"serve\":true}";
-                else
-                    body = "{\"build\":" + PAGE_BUILD + ",\"url\":\"/dashboard.html\",\"serve\":true}";
+                body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\",\"serve\":true}";
             }
             else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
-            else if (path.equals("/dashboard.html")) {
-                body = page(false, false); type = "text/html; charset=utf-8";
-            }
-            else if (path.equals("/unit.html")) {
-                body = page(true, qp(query, "wide").equals("1")); type = "text/html; charset=utf-8";
-            }
-            else if (path.equals("/") || path.equals("/index.html")) {
-                boolean unit = "unit".equals(Bt.prefs(ctx).getString("page_style", "classic"));
-                body = page(unit, unit && qp(query, "wide").equals("1")); type = "text/html; charset=utf-8";
+            else if (path.equals("/dashboard.html") || path.equals("/unit.html")
+                    || path.equals("/") || path.equals("/index.html")) {
+                body = page(); type = "text/html; charset=utf-8";
             }
             else if (path.equals("/favicon.ico")) { code = 204; body = ""; }
             else { code = 404; body = "not found"; type = "text/plain; charset=utf-8"; }
@@ -437,19 +428,8 @@ final class PortalServer {
         return "";
     }
 
-    private static String page(boolean unit, boolean wide) {
-        String s = null;
-        if (unit) {
-            s = asset("portal/unit.html");
-        } else {
-            String src = "";
-            try { src = Bt.prefs(ctx).getString("page_url", ""); } catch (Exception ignored) { }
-            if (src != null && src.length() > 8) {
-                s = fetch(src);
-            }
-            if (s == null) s = pageFile();
-            if (s == null) s = asset("portal/dashboard.html");
-        }
+    private static String page() {
+        String s = asset("portal/unit.html");
         int t = 60, l = 56, bo = 32, r = 32;
         try {
             android.content.SharedPreferences p = Bt.prefs(ctx);
@@ -463,22 +443,16 @@ final class PortalServer {
         s = s.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + l + ";");
         s = s.replaceAll("var BOTP=\\d+;", "var BOTP=" + bo + ";");
         s = s.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + r + ";");
-        s = s.replaceAll("var PB=\\d+;", "var PB=" + (unit ? UNIT_BUILD : PAGE_BUILD) + ";");
-        try { if (unit && Bt.prefs(ctx).getBoolean("page_wide", false)) wide = true; } catch (Exception ignored) { }
-        if (unit && wide) s = WideLayout.apply(s).replace("var WIDE=0;", "var WIDE=1;");
+        s = s.replaceAll("var PB=\\d+;", "var PB=" + UNIT_BUILD + ";");
+        s = WideLayout.apply(s).replace("var WIDE=0;", "var WIDE=1;");
         PAGE_HASH = Integer.toHexString(s.hashCode());
-        boolean live = false;
-        try { live = Bt.prefs(ctx).getString("page_url", "").length() > 8; } catch (Exception ignored) { }
-        if (!live) live = pageFile() != null;
-        if (true) {
-            String hook = "<script>var PH='" + PAGE_HASH + "';setInterval(function(){"
-                    + "try{var x=new XMLHttpRequest();x.open('GET','/api/pagehash?t='+new Date().getTime(),true);"
-                    + "x.onreadystatechange=function(){if(x.readyState==4&&x.status==200&&x.responseText&&x.responseText!=PH)"
-                    + "{location.reload();}};x.send(null);}catch(e){}},30000);</script>";
-            int i = s.lastIndexOf("</body>");
-            if (i > 0) s = s.substring(0, i) + hook + s.substring(i);
-            else s = s + hook;
-        }
+        String hook = "<script>var PH='" + PAGE_HASH + "';setInterval(function(){"
+                + "try{var x=new XMLHttpRequest();x.open('GET','/api/pagehash?t='+new Date().getTime(),true);"
+                + "x.onreadystatechange=function(){if(x.readyState==4&&x.status==200&&x.responseText&&x.responseText!=PH)"
+                + "{location.reload();}};x.send(null);}catch(e){}},30000);</script>";
+        int i = s.lastIndexOf("</body>");
+        if (i > 0) s = s.substring(0, i) + hook + s.substring(i);
+        else s = s + hook;
         return s;
     }
 

@@ -192,26 +192,6 @@ final class AdvancedTab {
         olp.setMargins(0, Ui.dp(app, 8), 0, 0);
         orig.setLayoutParams(olp);
         portal.addView(orig);
-        final TextView styleBtn = Ui.buttonSoft(app, styleLabel(), () -> { });
-        styleBtn.setOnClickListener(v -> {
-            app.prefs.edit().putString("page_style", isUnitStyle() ? "classic" : "unit").apply();
-            styleBtn.setText(styleLabel());
-            app.toast("Stil pagina: " + (isUnitStyle() ? "Unit" : "Clasic") + ". Exporta/pune our.html din nou.");
-        });
-        LinearLayout.LayoutParams pstylp = new LinearLayout.LayoutParams(-1, -2);
-        pstylp.setMargins(0, Ui.dp(app, 8), 0, 0);
-        styleBtn.setLayoutParams(pstylp);
-        portal.addView(styleBtn);
-        final TextView wideBtn = Ui.buttonSoft(app, wideLabel(), () -> { });
-        wideBtn.setOnClickListener(v -> {
-            app.prefs.edit().putBoolean("page_wide", !isWide()).apply();
-            wideBtn.setText(wideLabel());
-            app.toast("Layout: " + (isWide() ? "LAT" : "NORMAL") + ". Exporta our.html din nou.");
-        });
-        LinearLayout.LayoutParams wdlp = new LinearLayout.LayoutParams(-1, -2);
-        wdlp.setMargins(0, Ui.dp(app, 8), 0, 0);
-        wideBtn.setLayoutParams(wdlp);
-        portal.addView(wideBtn);
         TextView fromStick = Ui.buttonSoft(app, "Pune our.html de pe stick (/bd0)", this::installFromStick);
         LinearLayout.LayoutParams fslp = new LinearLayout.LayoutParams(-1, -2);
         fslp.setMargins(0, Ui.dp(app, 8), 0, 0);
@@ -272,7 +252,7 @@ final class AdvancedTab {
         portal.addView(chk);
         portal.addView(Ui.text(app, "Proxy = browserul unitatii trimite cererile catre telefon "
                 + "(internet.URL_Proxy). Foloseste cand redirectul DNS nu ajunge la portul 8080.", 11, Ui.MUTED, false));
-        portal.addView(Ui.text(app, "Serverul local serveste /2/widgetengine/... si /dashboard.html. "
+        portal.addView(Ui.text(app, "Serverul local serveste /2/widgetengine/... si /unit.html. "
                 + "Redirectul hostAdd este doar in memoria unitatii (nu modifica fisiere). "
                 + "Notificarile cer acces special, o singura data.", 11, Ui.MUTED, false));
         box.addView(portal);
@@ -433,7 +413,7 @@ final class AdvancedTab {
             if (ip.matches("\\d+\\.\\d+\\.\\d+\\.\\d+") && !ip.startsWith("127.")) ips.add(ip);
         }
         b.append("\nURL server (orice IP de mai sus):\n");
-        for (String ip : ips) b.append("  http://").append(ip).append(":8080/dashboard.html\n");
+        for (String ip : ips) b.append("  http://").append(ip).append(":8080/unit.html\n");
         b.append("\nServer pornit: ").append(PortalServer.isRunning() ? "da" : "nu");
         if (PortalServer.isRunning()) b.append(" (").append(PortalServer.url()).append(')');
         b.append("\nUnitate: ").append(app.unitIp == null ? "(necunoscut)" : app.unitIp);
@@ -883,7 +863,7 @@ final class AdvancedTab {
         final String ip = app.pageIp();
         if (ip == null) { app.toast("Nu am IP pentru pagina."); return; }
         app.connectUnit(() -> app.pool.execute(() -> {
-            String url = "http://" + ip + ":8080" + pagePath() + (isWide() && isUnitStyle() ? "?wide=1" : "");
+            String url = "http://" + ip + ":8080" + pagePath();
             StringBuilder b = new StringBuilder();
             b.append("URL_PSA_portal = ").append(url).append('\n');
             b.append(app.unit.request("taskSpawn(\"tDir" + (System.currentTimeMillis() % 100000)
@@ -1035,38 +1015,26 @@ final class AdvancedTab {
         }));
     }
 
-    private boolean isUnitStyle() { return "unit".equals(app.prefs.getString("page_style", "classic")); }
-
-    private String styleLabel() {
-        return "Stil pagina: " + (isUnitStyle() ? "Unit (stil unitate)" : "Clasic") + "  - apasa ca sa schimbi";
-    }
-
-    private boolean isWide() { return app.prefs.getBoolean("page_wide", false); }
-
-    private String wideLabel() {
-        return "Layout unit: " + (isWide() ? "LAT (x=8, cu butonul din stanga)" : "NORMAL (x=56)") + "  - apasa ca sa schimbi";
-    }
-
-    private String pagePath() { return isUnitStyle() ? "/unit.html" : "/dashboard.html"; }
+    private String pagePath() { return "/unit.html"; }
 
     /** Pagina locala = aceeasi pagina servita de telefon, cu API-ul pe IP fix. */
     private String localPage(String ip) {
         try {
-            java.io.InputStream in = app.getAssets().open(isUnitStyle() ? "portal/unit.html" : "portal/dashboard.html");
+            java.io.InputStream in = app.getAssets().open("portal/unit.html");
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
             in.close();
             String html = bo.toString("UTF-8");
-            if (ip == null || ip.trim().isEmpty()) ip = "10.165.237.41";
+            if (ip == null || ip.trim().isEmpty()) ip = "192.168.0.2";
             String out = html.replaceAll("var B='[^']*';", "var B='http://" + ip + ":8080';");
-            out = out.replaceAll("var PB=\\d+;", "var PB=" + (isUnitStyle() ? UNIT_BUILD : PAGE_BUILD) + ";");
+            out = out.replaceAll("var PB=\\d+;", "var PB=" + UNIT_BUILD + ";");
             out = out.replaceAll("var TOPP=\\d+;", "var TOPP=" + app.topOffset() + ";");
             out = out.replaceAll("var LEFTP=\\d+;", "var LEFTP=" + app.leftOffset() + ";");
             out = out.replaceAll("var BOTP=\\d+;", "var BOTP=" + app.bottomOffset() + ";");
             out = out.replaceAll("var RIGHTP=\\d+;", "var RIGHTP=" + app.rightOffset() + ";");
-            if (isUnitStyle() && isWide()) out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
+            out = WideLayout.apply(out).replace("var WIDE=0;", "var WIDE=1;");
             return out;
         } catch (Exception e) {
             return "<html><body>Eroare pagina: " + e + "</body></html>";

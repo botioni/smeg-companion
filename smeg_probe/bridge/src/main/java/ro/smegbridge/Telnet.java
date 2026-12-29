@@ -74,14 +74,23 @@ final class Telnet {
     }
 
     static String run(String host, int port, String cmd, int readMs) {
+        return runNet(null, host, port, cmd, readMs);
+    }
+
+    /** Ca run(), dar cu socketul legat explicit la reteaua data (ex. WiFi AP-ul ESP). */
+    static String runNet(Network net, String host, int port, String cmd, int readMs) {
         StringBuilder out = new StringBuilder();
         Socket s = new Socket();
         try {
             boolean pan = false;
-            String panIp = UnitAddr.panIp();
-            if (host != null && !host.startsWith("127.") && !host.equals("localhost")
-                    && panIp != null && UnitAddr.sameNet(host, panIp))
-                pan = bindPan(s);
+            if (net != null) {
+                try { net.bindSocket(s); pan = true; } catch (Exception ignored) { }
+            } else {
+                String panIp = UnitAddr.panIp();
+                if (host != null && !host.startsWith("127.") && !host.equals("localhost")
+                        && panIp != null && UnitAddr.sameNet(host, panIp))
+                    pan = bindPan(s);
+            }
             s.connect(new InetSocketAddress(host, port), 3000);
             if (!pan) out.append("[fara legatura bt-pan, incerc pe ruta implicita]\n");
             s.setSoTimeout(500);

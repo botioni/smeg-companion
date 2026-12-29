@@ -634,8 +634,7 @@ public class MainActivity extends Activity {
         if (v != null && !v.trim().isEmpty()) return v.trim();
         String pan = Net.panIp();
         if (pan != null) return pan;
-        if ("unit".equals(prefs.getString("page_style", "classic"))) return "192.168.0.2";
-        return Net.localIp();
+        return "192.168.0.2";
     }
 
 

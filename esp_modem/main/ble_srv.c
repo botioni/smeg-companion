@@ -18,6 +18,7 @@
 #include "services/gatt/ble_svc_gatt.h"
 #include "ble_srv.h"
 #include "wifi_cfg.h"
+#include "eem.h"
 
 static const char *TAG = "blesrv";
 #define DEVICE_NAME "SMEG-BRIDGE"
@@ -85,6 +86,19 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                     wp += 7;
                     while (*wp == ' ') wp++;
                     if (*wp == '1' || *wp == '0') smeg_wifi_request(*wp == '1');
+                }
+                const char *up = strstr(s_rx_buf, "\"usbmode\":");
+                if (up) {
+                    up += 10;
+                    while (*up == ' ') up++;
+                    if (*up == '1' || *up == '0') {
+                        int want = (*up == '1');
+                        if (eem_usb_test_mode() != want) {
+                            eem_set_usb_test_mode(want);
+                            ESP_LOGW(TAG, "USB mod schimbat -> %s, reboot", want ? "TEST" : "PSA");
+                            wifi_cfg_reboot_later();
+                        }
+                    }
                 }
                 if (depth_ok(s_rx_buf)) store_latest(s_rx_buf, s_rx_len);
                 ESP_LOGI(TAG, "RX %u bytes: %.72s", (unsigned)s_rx_len, s_rx_buf);

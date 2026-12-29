@@ -43,6 +43,13 @@ public class MainActivity extends Activity {
     private Button toggle;
     private EditText lat, lng, label;
 
+    private String usbModeLabel() {
+        boolean test = false;
+        try { test = Bt.prefs(this).getBoolean("esp_usb_test", false); } catch (Exception ignored) { }
+        return test ? "USB mod: TEST VID generic (experimental) - apasa pt. normal"
+                    : "USB mod: CHEIE PSA normal (243a:0001) - apasa pt. test";
+    }
+
     private String wifiEspLabel() {
         boolean on = true;
         try { on = Bt.prefs(this).getBoolean("esp_wifi_on", true); } catch (Exception ignored) { }
@@ -178,6 +185,17 @@ public class MainActivity extends Activity {
             toast(nxt ? "WiFi ESP: pornit - comanda prin BLE (~3s)" : "WiFi ESP: oprit - comanda prin BLE (~3s)");
         });
         root.addView(wifiEspBtn, lp(6, 4));
+        final android.widget.Button usbModeBtn = button(usbModeLabel(), false, () -> { });
+        usbModeBtn.setOnClickListener(v -> {
+            boolean cur = Bt.prefs(this).getBoolean("esp_usb_test", false);
+            boolean nxt = !cur;
+            Bt.prefs(this).edit().putBoolean("esp_usb_test", nxt).apply();
+            PortalServer.sendUsbMode(nxt ? 1 : 0);
+            usbModeBtn.setText(usbModeLabel());
+            toast(nxt ? "USB mod: TEST (VID generic) - ESP reporneste (~3s)"
+                      : "USB mod: CHEIE PSA normal - ESP reporneste (~3s)");
+        });
+        root.addView(usbModeBtn, lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
         root.addView(button("Pagina unitate: schimbare / revenire (telnet + stick)", true, this::showPageDialog), lp(6, 16));
 

@@ -15,6 +15,7 @@
 #include <ctype.h>
 #include "lwip/sockets.h"
 #include "esp_timer.h"
+#include "nvs.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tusb.h"
@@ -31,6 +32,32 @@ static const char *TAG = "eem";
 #define FRAME_MAX    1514
 
 // ---------------- descriptori ----------------
+static int s_usb_test = 0;
+
+int eem_usb_test_mode(void) { return s_usb_test; }
+
+void eem_set_usb_test_mode(int test)
+{
+    s_usb_test = test ? 1 : 0;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "usb_test", (uint8_t)s_usb_test);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void usb_test_load(void)
+{
+    uint8_t v = 0;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "usb_test", &v);
+        nvs_close(h);
+    }
+    s_usb_test = v ? 1 : 0;
+}
+
 static const tusb_desc_device_t s_dev_desc = {
     .bLength = sizeof(tusb_desc_device_t),
     .bDescriptorType = TUSB_DESC_DEVICE,
@@ -48,8 +75,27 @@ static const tusb_desc_device_t s_dev_desc = {
     .bNumConfigurations = 0x01,
 };
 
+// Mod experimental: acelasi composite EEM+MSC, dar VID/PID generic (fara quirk-ul 243a)
+static const tusb_desc_device_t s_dev_desc_test = {
+    .bLength = sizeof(tusb_desc_device_t),
+    .bDescriptorType = TUSB_DESC_DEVICE,
+    .bcdUSB = 0x0200,
+    .bDeviceClass = 0x00,
+    .bDeviceSubClass = 0x00,
+    .bDeviceProtocol = 0x00,
+    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
+    .idVendor = 0x1d6b,             // Linux Foundation
+    .idProduct = 0x0104,            // Multifunction Composite Gadget
+    .bcdDevice = 0x0100,
+    .iManufacturer = 0x01,
+    .iProduct = 0x02,
+    .iSerialNumber = 0x03,
+    .bNumConfigurations = 0x01,
+};
+
 static const char s_lang[2] = { 0x09, 0x04 };
 static const char *s_strings[] = { s_lang, "Aperture Science", "PSAKey", "CAFEDECA" };
+static const char *s_strings_test[] = { s_lang, "SMEG", "SMEG Composite", "SMEG0001" };
 
 #define EP_EEM_OUT 0x01
 #define EP_EEM_IN  0x81
@@ -766,9 +812,10 @@ void eem_start(void)
     esp_netif_get_ip_info(s_netif, &ipi);
     ESP_LOGI(TAG, "netif EEM ip=" IPSTR " mask=" IPSTR " gw=" IPSTR, IP2STR(&ipi.ip), IP2STR(&ipi.netmask), IP2STR(&ipi.gw));
 
+    usb_test_load();
     tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
-    tusb_cfg.descriptor.device = &s_dev_desc;
-    tusb_cfg.descriptor.string = s_strings;
+    tusb_cfg.descriptor.device = s_usb_test ? &s_dev_desc_test : &s_dev_desc;
+    tusb_cfg.descriptor.string = s_usb_test ? s_strings_test : s_strings;
     tusb_cfg.descriptor.string_count = sizeof s_strings / sizeof s_strings[0];
     tusb_cfg.descriptor.full_speed_config = s_cfg_desc;
     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
@@ -776,7 +823,7 @@ void eem_start(void)
     const esp_timer_create_args_t ta = { .callback = stat_cb, .name = "eemstat" };
     esp_timer_handle_t th;
     if (esp_timer_create(&ta, &th) == ESP_OK) esp_timer_start_periodic(th, 10 * 1000000ULL);
-    ESP_LOGI(TAG, "EEM pornit: 243a:0001, IP 192.168.0.2/30");
+    ESP_LOGI(TAG, "EEM pornit: %s, IP 192.168.0.2/30", s_usb_test ? "TEST 1d6b:0104" : "243a:0001");
 }
 
 int eem_mounted(void) { return s_mounted && tud_mounted(); }

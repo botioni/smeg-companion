@@ -235,6 +235,8 @@ public class MainActivity extends Activity {
         String[] need = missingPermissions();
         if (need.length > 0) {
             try { requestPermissions(need, 1); } catch (Exception ignored) { }
+        } else {
+            ui.postDelayed(this::ensureNotificationAccessOnStart, 900);
         }
 
         handleShare(getIntent());
@@ -1235,6 +1237,26 @@ public class MainActivity extends Activity {
             EspAp.ensureSuggestion(getApplicationContext());
             toast("Permisiuni acordate");
             refresh();
+            ui.postDelayed(this::ensureNotificationAccessOnStart, 900);
+        }
+    }
+
+    private boolean notificationAccessGranted() {
+        try {
+            String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            if (flat != null && flat.contains(getPackageName())) return true;
+        } catch (Exception ignored) { }
+        return NotifService.isConnected();
+    }
+
+    /** La pornire / prima instalare: daca nu avem acces la notificari, deschide automat setarile. */
+    private void ensureNotificationAccessOnStart() {
+        if (isFinishing() || notificationAccessGranted()) return;
+        try {
+            toast("Activeaza SMEG Bridge in lista de acces la notificari");
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (Exception e) {
+            toast("Nu pot deschide setarile de notificari: " + e);
         }
     }
 

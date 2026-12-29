@@ -44,6 +44,9 @@ static char s_rx_buf[RX_BUF_MAX];
 static size_t s_rx_len;
 static char s_latest[RX_BUF_MAX];
 static size_t s_latest_len;
+static char s_nf[4096];
+static size_t s_nf_len;
+static volatile uint32_t s_nf_ver;
 static volatile uint32_t s_count;
 static volatile int64_t s_last_us;
 static volatile bool s_has_data;
@@ -81,6 +84,22 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
         if (c == '\n' || c == '\r') {
             if (s_rx_len > 0) {
                 s_rx_buf[s_rx_len] = 0;
+                if (s_rx_len > 7 && strncmp(s_rx_buf, "{\"nf\":\"", 7) == 0) {
+                    const char *p = s_rx_buf + 7;
+                    const char *e = strchr(p, '"');
+                    if (e && e > p) {
+                        size_t l = (size_t)(e - p);
+                        if (l >= sizeof s_nf) l = sizeof s_nf - 1;
+                        portENTER_CRITICAL(&s_mux);
+                        memcpy(s_nf, p, l);
+                        s_nf[l] = 0;
+                        s_nf_len = l;
+                        s_nf_ver++;
+                        portEXIT_CRITICAL(&s_mux);
+                        ESP_LOGI(TAG, "NF primit: %u b64", (unsigned)l);
+                    }
+                    s_rx_len = 0;
+                } else {
                 const char *wp = strstr(s_rx_buf, "\"wifi\":");
                 if (wp) {
                     wp += 7;
@@ -140,6 +159,7 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                 if (depth_ok(s_rx_buf)) store_latest(s_rx_buf, s_rx_len);
                 ESP_LOGD(TAG, "RX %u bytes", (unsigned)s_rx_len);
                 s_rx_len = 0;
+                }
             }
         } else if (s_rx_len < sizeof(s_rx_buf) - 1) {
             s_rx_buf[s_rx_len++] = c;
@@ -373,6 +393,25 @@ size_t ble_srv_get_data(char *out, size_t outsz)
     }
     portEXIT_CRITICAL(&s_mux);
     return n;
+}
+
+size_t ble_srv_get_nf(char *out, size_t outsz)
+{
+    if (!out || outsz < 2) return 0;
+    portENTER_CRITICAL(&s_mux);
+    size_t n = 0;
+    if (s_nf_len > 0) {
+        n = s_nf_len < outsz - 1 ? s_nf_len : outsz - 1;
+        memcpy(out, s_nf, n);
+        out[n] = 0;
+    }
+    portEXIT_CRITICAL(&s_mux);
+    return n;
+}
+
+uint32_t ble_srv_nf_ver(void)
+{
+    return s_nf_ver;
 }
 
 void ble_srv_notify(const char *msg)

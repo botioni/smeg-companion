@@ -188,7 +188,7 @@ public class NotifService extends NotificationListenerService {
                 int tot = Math.min(ITEMS.size(), 20);
                 if (off < 0) off = 0;
                 if (n < 1) n = 1;
-                if (n > 8) n = 8;
+                if (n > 20) n = 20;
                 for (int i = off; i < tot && i < off + n; i++) arr.put(brief(ITEMS.get(i), 80, 100));
                 o.put("tot", tot);
                 o.put("off", off);
@@ -232,6 +232,43 @@ public class NotifService extends NotificationListenerService {
     private static String cut(String t, int max, boolean tail) {
         if (t == null || t.length() <= max) return t == null ? "" : t;
         return tail ? t.substring(t.length() - max) : t.substring(0, max);
+    }
+
+    /** Payload complet pentru /api/notifs (toate notificarile, cu lines) - trimis comprimat prin BLE catre ESP. */
+    static String fullPayloadJson() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            int tot = Math.min(ITEMS.size(), 20);
+            int added = 0;
+            synchronized (LOCK) {
+                for (Item it : ITEMS) {
+                    if (added >= 20) break;
+                    JSONObject j = new JSONObject();
+                    j.put("id", it.seq);
+                    j.put("app", cut(it.app, 40, false));
+                    j.put("pkg", it.pkg);
+                    j.put("title", cut(it.title, 140, false));
+                    j.put("text", cut(it.text, 260, false));
+                    String body = it.lines.isEmpty() ? it.text : it.lines;
+                    j.put("lines", cut(body, 900, true));
+                    j.put("time", it.time);
+                    j.put("color", it.color);
+                    String js = j.toString();
+                    if (sb.length() + js.length() + 1 > 6000) {
+                        j.remove("lines");
+                        j.put("text", cut(it.text, 180, false));
+                        js = j.toString();
+                        if (sb.length() + js.length() + 1 > 6000) break;
+                    }
+                    if (added > 0) sb.append(',');
+                    sb.append(js);
+                    added++;
+                }
+            }
+            return "{\"tot\":" + tot + ",\"off\":0,\"items\":[" + sb + "]}";
+        } catch (Exception e) {
+            return "{\"tot\":0,\"off\":0,\"items\":[]}";
+        }
     }
 
     static String json() {

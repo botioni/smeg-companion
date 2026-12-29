@@ -249,10 +249,21 @@ final class EspBle {
     private static void startSender() {
         if (sender != null && sender.isAlive()) return;
         sender = new Thread(() -> {
+            int lastNf = -1;
             while (running && state == ST_CONN && gatt != null && rxChar != null) {
                 try {
                     String payload = PortalServer.bleJson();
                     boolean ok = sendLine(payload);
+                    if (ok) {
+                        int nfv = NotifService.version();
+                        if (nfv != lastNf) {
+                            String nf = PortalServer.notifCompressedJson();
+                            if (nf != null && !nf.isEmpty()) {
+                                if (sendLine(nf)) lastNf = nfv;
+                                else ok = false;
+                            }
+                        }
+                    }
                     if (!ok) {
                         BluetoothGatt g = gatt;
                         if (g != null) closeGatt(g);

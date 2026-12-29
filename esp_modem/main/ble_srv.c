@@ -112,6 +112,18 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                         }
                     }
                 }
+                const char *as = strstr(s_rx_buf, "\"autoscr\":");
+                if (as) {
+                    as += 10;
+                    while (*as == ' ') as++;
+                    if (*as == '1' || *as == '0') {
+                        int want = (*as == '1');
+                        if (eem_auto_screen() != want) {
+                            eem_set_auto_screen(want);
+                            ESP_LOGI(TAG, "Auto ecran Internet %s", want ? "PORNIT" : "OPRIT");
+                        }
+                    }
+                }
                 const char *ip = strstr(s_rx_buf, "\"usbiad\":");
                 if (ip) {
                     ip += 9;

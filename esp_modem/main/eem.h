@@ -9,6 +9,8 @@ void eem_start(void);
 int  eem_mounted(void);
 void eem_status_line(char *out, size_t n);
 void eem_msc_status_line(char *out, size_t n);
+int eem_auto_screen(void);
+void eem_set_auto_screen(int on);
 void eem_diag_get(int *opened, unsigned *cmds, int *sd_ok, int *sd_err);
 void eem_stats(uint32_t *rx, uint32_t *tx, uint32_t *echo, uint32_t *http);
 int  eem_usb_test_mode(void);

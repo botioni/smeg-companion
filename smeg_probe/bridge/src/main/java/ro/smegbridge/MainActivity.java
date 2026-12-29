@@ -172,13 +172,14 @@ public class MainActivity extends Activity {
         root.addView(autoSrc);
 
         android.widget.Switch autoScr = new android.widget.Switch(this);
-        autoScr.setText("Auto ecran Internet (psakey) dupa conectare (~30s, asteapta pornirea unitatii)");
+        autoScr.setText("Auto ecran Internet (psakey) - face ESP (dupa pornire/conectare)");
         autoScr.setTextColor(TEXT);
         autoScr.setTextSize(13);
         autoScr.setChecked(Bt.prefs(this).getBoolean("auto_bt_screen", true));
         autoScr.setOnCheckedChangeListener((btn, on) -> {
             Bt.prefs(this).edit().putBoolean("auto_bt_screen", on).apply();
-            toast(on ? "Auto ecran Internet: PORNIT (dupa ~30s de la conectare)" : "Auto ecran Internet: OPRIT");
+            PortalServer.sendAutoScreen(on);
+            toast(on ? "Auto ecran Internet (ESP): PORNIT" : "Auto ecran Internet (ESP): OPRIT");
         });
         root.addView(autoScr);
 

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
+#include <fcntl.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -39,6 +41,8 @@ static const char *TAG = "eem";
 // ---------------- descriptori ----------------
 static int s_usb_test = 0;
 static int s_usb_iad = 0;   // 1 = composite MISC/IAD (bDeviceClass 0xEF/0x02/0x01 + IAD); implicit OFF
+static volatile int s_auto_screen = 1;
+static volatile int64_t s_last_http_us = 0;
 
 int eem_usb_test_mode(void) { return s_usb_test; }
 
@@ -64,6 +68,30 @@ static void usb_test_load(void)
         nvs_close(h);
     }
     s_usb_test = v ? 1 : 0;
+}
+
+static void auto_screen_load(void)
+{
+    uint8_t v = 1;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_u8(h, "autoscr", &v) != ESP_OK) v = 1;
+        nvs_close(h);
+    }
+    s_auto_screen = v ? 1 : 0;
+}
+
+int eem_auto_screen(void) { return s_auto_screen; }
+
+void eem_set_auto_screen(int on)
+{
+    s_auto_screen = on ? 1 : 0;
+    nvs_handle_t h;
+    if (nvs_open("smegcfg", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "autoscr", (uint8_t)(on ? 1 : 0));
+        nvs_commit(h);
+        nvs_close(h);
+    }
 }
 
 int eem_usb_iad_mode(void) { return s_usb_iad; }
@@ -867,6 +895,7 @@ extern const char DIAG_END[] asm("_binary_diag_html_end");
 static void log_req(httpd_req_t *req)
 {
     s_http++;
+    s_last_http_us = esp_timer_get_time();
     char host[48] = "";
     httpd_req_get_hdr_value_str(req, "Host", host, sizeof host);
     ESP_LOGD(TAG, "HTTP %s host=%s", req->uri, host);
@@ -922,6 +951,7 @@ static esp_err_t h_js(httpd_req_t *req)
 static esp_err_t h_phone(httpd_req_t *req)
 {
     s_http++;
+    s_last_http_us = esp_timer_get_time();
     char *data = malloc(8200);
     char *out = malloc(8200 + 128);
     if (!data || !out) { free(data); free(out); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
@@ -1165,6 +1195,136 @@ static void web_start(void)
     ESP_LOGI(TAG, "web pe 192.168.0.2:8080");
 }
 
+// ---------------- ecran Internet automat (ESP -> telnet unitate -> KIM tasta F) ----------------
+static int unit_tcp_connect(int timeout_ms)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(23);
+    a.sin_addr.s_addr = inet_addr("192.168.0.1");
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    int rc = connect(fd, (struct sockaddr *)&a, sizeof a);
+    if (rc < 0 && errno != EINPROGRESS) { close(fd); return -1; }
+    if (rc < 0) {
+        fd_set wf; FD_ZERO(&wf); FD_SET(fd, &wf);
+        struct timeval tv = { .tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000 };
+        int sr = select(fd + 1, NULL, &wf, NULL, &tv);
+        if (sr <= 0) { close(fd); return -1; }
+        int err = 0; socklen_t el = sizeof err;
+        getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el);
+        if (err != 0) { close(fd); return -1; }
+    }
+    if (flags >= 0) fcntl(fd, F_SETFL, flags);
+    return fd;
+}
+
+static bool unit_telnet_cmd(const char *cmd, char *out, size_t outsz, int read_ms)
+{
+    if (out && outsz) out[0] = 0;
+    int fd = unit_tcp_connect(3000);
+    if (fd < 0) return false;
+    static const uint8_t refuse[] = {
+        0xFF, 0xFB, 1, 0xFF, 0xFD, 1, 0xFF, 0xFC, 1, 0xFF, 0xFE, 1
+    };
+    send(fd, refuse, sizeof refuse, 0);
+    char line[256];
+    int ln = snprintf(line, sizeof line, "%s\r\n", cmd);
+    if (ln > 0) send(fd, line, ln, 0);
+    size_t o = 0;
+    int64_t end = esp_timer_get_time() + (int64_t)read_ms * 1000;
+    while (esp_timer_get_time() < end) {
+        fd_set rf; FD_ZERO(&rf); FD_SET(fd, &rf);
+        struct timeval tv = { .tv_sec = 0, .tv_usec = 100000 };
+        int sr = select(fd + 1, &rf, NULL, NULL, &tv);
+        if (sr > 0 && FD_ISSET(fd, &rf)) {
+            char buf[192];
+            int r = recv(fd, buf, sizeof buf, 0);
+            if (r <= 0) break;
+            if (out && outsz > 1) {
+                size_t cp = (size_t)r;
+                if (o + cp >= outsz) cp = outsz - 1 - o;
+                if (cp > 0) { memcpy(out + o, buf, cp); o += cp; out[o] = 0; }
+            }
+        }
+    }
+    close(fd);
+    return o > 0;
+}
+
+static uint32_t parse_mem_word(const char *out, const char *prefix, int idx)
+{
+    if (!out) return 0;
+    const char *p = strstr(out, prefix);
+    if (!p) return 0;
+    p += strlen(prefix);
+    for (int i = 0; i <= idx; i++) {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (i == idx) return (uint32_t)strtoul(p, NULL, 16);
+        while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && *p != '*') p++;
+    }
+    return 0;
+}
+
+static void screen_auto_task(void *arg)
+{
+    (void)arg;
+    bool done = false;
+    while (1) {
+        if (!eem_mounted()) { done = false; vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+        if (!s_auto_screen) { done = false; vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+        if (done) { vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
+        vTaskDelay(pdMS_TO_TICKS(8000));
+        if (!s_auto_screen || !eem_mounted()) continue;
+        int64_t now = esp_timer_get_time();
+        if (s_last_http_us && (now - s_last_http_us) < 5000000LL) {
+            ESP_LOGI(TAG, "ecran auto: pagina deja activa");
+            done = true;
+            continue;
+        }
+        bool ok = false;
+        for (int attempt = 0; attempt < 4 && !ok; attempt++) {
+            if (!s_auto_screen) break;
+            if (!eem_mounted()) break;
+            char resp[320];
+            uint32_t kim = 0;
+            for (int t = 0; t < 5 && !kim; t++) {
+                if (!s_auto_screen) break;
+                if (!unit_telnet_cmd("d 0x03668fc0,4,4", resp, sizeof resp, 2000)) {
+                    vTaskDelay(pdMS_TO_TICKS(2000));
+                    continue;
+                }
+                kim = parse_mem_word(resp, "0x03668fc0:", 2);
+                if ((kim >> 24) != 0x03) kim = 0;
+                if (!kim) vTaskDelay(pdMS_TO_TICKS(2000));
+            }
+            if (!kim) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
+            char cmd[192];
+            snprintf(cmd, sizeof cmd,
+                     "taskSpawn(\"tKF%u\",100,0,30000,0x014d6dc0,0x%08x,0x64ca,0x46,0)",
+                     (unsigned)(esp_timer_get_time() % 100000), (unsigned)kim);
+            ESP_LOGI(TAG, "ecran auto: trimit F (KIM 0x%08x, incercarea %d)", (unsigned)kim, attempt + 1);
+            uint32_t before_http = s_http;
+            unit_telnet_cmd(cmd, resp, sizeof resp, 1600);
+            int64_t wait_end = esp_timer_get_time() + 25000LL * 1000;
+            while (esp_timer_get_time() < wait_end && s_auto_screen) {
+                if (s_http != before_http) { ok = true; break; }
+                vTaskDelay(pdMS_TO_TICKS(500));
+            }
+        }
+        if (ok) {
+            ESP_LOGI(TAG, "ecran auto: Internet activ (HTTP de la unitate)");
+            done = true;
+        } else {
+            ESP_LOGI(TAG, "ecran auto: fara HTTP dupa F, reincerc");
+            vTaskDelay(pdMS_TO_TICKS(5000));
+        }
+    }
+}
+
 // stare periodica in loguri, ca sa apara si dupa ce inelul a sters mesajele de pornire
 static void stat_cb(void *arg)
 {
@@ -1209,6 +1369,8 @@ void eem_start(void)
     tusb_cfg.descriptor.string_count = sizeof s_strings / sizeof s_strings[0];
     tusb_cfg.descriptor.full_speed_config = s_usb_iad ? s_cfg_desc_iad : s_cfg_desc;
     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
+    auto_screen_load();
+    xTaskCreate(screen_auto_task, "scrauto", 4096, NULL, 3, NULL);
     web_start();
     const esp_timer_create_args_t ta = { .callback = stat_cb, .name = "eemstat" };
     esp_timer_handle_t th;

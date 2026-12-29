@@ -48,8 +48,7 @@ public class BridgeService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         PortalServer.start(this);
         if (intent != null && intent.getBooleanExtra("auto_src", false)
-                && (Bt.prefs(this).getBoolean("auto_bt_source", true)
-                    || Bt.prefs(this).getBoolean("auto_bt_screen", true))) {
+                && Bt.prefs(this).getBoolean("auto_bt_source", true)) {
             startAutoTasks();
         }
         return START_STICKY;
@@ -62,9 +61,7 @@ public class BridgeService extends Service {
             final long connAt = System.currentTimeMillis();
             android.util.Log.i("SmegBridge", "auto: astept pornirea unitatii...");
             try { Thread.sleep(10000); } catch (InterruptedException ignored) { return; }
-            boolean srcOn = Bt.prefs(this).getBoolean("auto_bt_source", true);
-            boolean scrOn = Bt.prefs(this).getBoolean("auto_bt_screen", true);
-            if (srcOn) {
+            if (Bt.prefs(this).getBoolean("auto_bt_source", true)) {
                 for (int i = 0; i < 10; i++) {
                     if (!Bt.prefs(this).getBoolean("auto_bt_source", true)) break;
                     try {
@@ -85,24 +82,6 @@ public class BridgeService extends Service {
                         android.util.Log.w("SmegBridge", "auto-src: " + e);
                     }
                     try { Thread.sleep(5000); } catch (InterruptedException ignored) { return; }
-                }
-            }
-            if (scrOn) {
-                long wait = 30000L - (System.currentTimeMillis() - connAt);
-                if (wait > 0) {
-                    try { Thread.sleep(wait); } catch (InterruptedException ignored) { return; }
-                }
-                for (int i = 0; i < 10; i++) {
-                    if (!Bt.prefs(this).getBoolean("auto_bt_screen", true)) return;
-                    try {
-                        String r = PageDeploy.switchScreenInternet(getApplicationContext());
-                        android.util.Log.i("SmegBridge", "auto-screen incercare " + (i + 1) + ": "
-                                + r.replace('\n', ' '));
-                        if (r.contains("trimisa - OK")) return;
-                    } catch (Exception e) {
-                        android.util.Log.w("SmegBridge", "auto-screen: " + e);
-                    }
-                    try { Thread.sleep(4000); } catch (InterruptedException ignored) { return; }
                 }
             }
         }, "auto-tasks");

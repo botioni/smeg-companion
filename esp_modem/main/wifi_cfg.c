@@ -286,14 +286,15 @@ static void build_status_json(char *js, size_t jsz)
              "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"ota\":\"%s\","
              "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d,"
              "\"msc\":%d,\"mcmd\":%u,\"sd\":%d,\"sderr\":%d,"
-             "\"doff\":%d,\"lcd\":[",
+             "\"doff\":%d,\"autoscr\":%d,\"lcd\":[",
              SMEG_FW_VERSION, SMEG_FW_VERSION_STR, __DATE__, __TIME__, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
              (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
              (unsigned)esp_get_free_heap_size(), ota_s,
              smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on(),
-             msc_open, msc_cmds, sd_ok, sd_err, smeg_display_is_off() ? 1 : 0);
+             msc_open, msc_cmds, sd_ok, sd_err, smeg_display_is_off() ? 1 : 0,
+             eem_auto_screen());
     char lt[48], ls[6][96], je[220];
     smeg_screen_compose(lt, sizeof lt, ls);
     size_t used = strlen(js);

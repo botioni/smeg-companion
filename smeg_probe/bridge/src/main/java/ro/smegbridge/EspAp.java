@@ -28,6 +28,19 @@ final class EspAp {
     interface Cb { void ok(Network net); void fail(String msg); }
     interface Progress { void onProgress(int sent, int total); }
 
+    /** Parseaza /api/status tolerant la bug-ul v0.45-v0.49 (lipseste virgula in array-ul lcd: ["titlu""linie"). */
+    static org.json.JSONObject parseStatus(String js) throws Exception {
+        try {
+            return new org.json.JSONObject(js);
+        } catch (Exception e) {
+            if (js != null && js.contains("\"lcd\":[\"") && js.contains("\"\"")) {
+                String fixed = js.replaceFirst("(\"lcd\":\\[\"[^\"]*)\"\"", "$1\",\"");
+                return new org.json.JSONObject(fixed);
+            }
+            throw e;
+        }
+    }
+
     static String ssid(Context c) { return Bt.prefs(c).getString("esp_ap_ssid", SSID); }
     static String pass(Context c) {
         String p = Bt.prefs(c).getString("esp_ap_pass", PASS);

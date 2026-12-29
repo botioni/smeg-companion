@@ -788,7 +788,7 @@ public class MainActivity extends Activity {
                 try {
                     espSay("Conectat la WiFi. Citesc /api/status...");
                     String js = EspAp.get(net, espBase() + "/api/status", 5000);
-                    org.json.JSONObject o = new org.json.JSONObject(js);
+                    org.json.JSONObject o = EspAp.parseStatus(js);
                     String st = "FIRMWARE ESP : v" + o.optInt("fw") + " (" + o.optString("fw_str") + ")"
                             + "\nAP           : " + o.optString("ap") + " -> " + o.optString("ap_ip")
                             + "\nSTA          : " + (o.optBoolean("sta") ? "conectat la " + o.optString("ssid")
@@ -1040,7 +1040,7 @@ public class MainActivity extends Activity {
         try {
             otaUi(3, "Verific versiunea ESP...", "Conectat. Citesc /api/status...", false);
             String js = EspAp.get(net, espBase() + "/api/status", 5000);
-            int devFw = new org.json.JSONObject(js).optInt("fw", 0);
+            int devFw = EspAp.parseStatus(js).optInt("fw", 0);
             int assetFw = EspAp.assetFwVersion(this);
             if (assetFw <= 0) { otaFail("Lipseste manifestul firmware din APK."); return; }
             if (devFw >= assetFw) {

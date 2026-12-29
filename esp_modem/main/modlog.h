@@ -1,7 +1,11 @@
 #pragma once
 #include <stddef.h>
+#include <stdbool.h>
 
 void modlog_init(void);
+// inelul de loguri e optional: alocat pe heap doar cand e pornit (implicit oprit; la reboot revine oprit)
+void modlog_set_enabled(bool on);
+bool modlog_enabled(void);
 size_t modlog_dump(char *out, size_t outsz);
 
 // citire pe bucati (fara buffer mare): fereastra stabila + cursor

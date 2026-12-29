@@ -264,9 +264,6 @@ static void lcd_init(void)
     lcd_cmd(0x36, madctl, sizeof madctl);                         // landscape
     lcd_cmd(0x29, NULL, 0);                                       // DISPON
 
-    fb = heap_caps_malloc(LCD_W * LCD_H * 2, MALLOC_CAP_DMA);
-    if (!fb) return;
-    memset(fb, 0, LCD_W * LCD_H * 2);
     lcd_ready = true;
     display_off = display_off_load();
     screen_on_since = esp_timer_get_time();
@@ -277,12 +274,32 @@ static void lcd_init(void)
         screen_on = true;
         gpio_set_level(LCD_BL, 0);  // aprinde backlight
     }
-    ESP_LOGI(TAG, "lcd ok%s", display_off ? " (OFF)" : "");
+    // framebuffer-ul (25.6 KB DMA) NU se aloca aici: doar cat ecranul e aprins, in screen_task
+    ESP_LOGI(TAG, "lcd ok%s heap=%u", display_off ? " (OFF)" : "", (unsigned)esp_get_free_heap_size());
+}
+
+// framebuffer LCD (160x80x2 = 25.6 KB DMA): alocat doar cat ecranul e aprins, eliberat la stingere
+static bool lcd_fb_alloc(void)
+{
+    if (fb) return true;
+    fb = heap_caps_malloc(LCD_W * LCD_H * 2, MALLOC_CAP_DMA);
+    if (!fb) return false;
+    memset(fb, 0, LCD_W * LCD_H * 2);
+    ESP_LOGI(TAG, "lcd fb alocat heap=%u", (unsigned)esp_get_free_heap_size());
+    return true;
+}
+
+static void lcd_fb_free(void)
+{
+    if (!fb) return;
+    heap_caps_free(fb);
+    fb = NULL;
+    ESP_LOGI(TAG, "lcd fb eliberat heap=%u", (unsigned)esp_get_free_heap_size());
 }
 
 static void lcd_flush(void)
 {
-    if (!lcd_ready) return;
+    if (!lcd_ready || !fb) return;
     // 16 bit big-endian
     uint8_t *raw = (uint8_t *)fb;
     for (int i = 0; i < LCD_W * LCD_H; i++) {
@@ -515,6 +532,7 @@ static void screen_task(void *arg)
                 gpio_set_level(LCD_BL, 1);      // backlight OFF (activ-low)
                 screen_on = false;
             }
+            lcd_fb_free();
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
@@ -522,6 +540,11 @@ static void screen_task(void *arg)
         if (screen_on && idle_ms > (int64_t)wifi_cfg_screen_timeout() * 1000) {
             gpio_set_level(LCD_BL, 1);      // backlight OFF (activ-low)
             screen_on = false;
+        }
+        if (!screen_on) lcd_fb_free();
+        if (screen_on && lcd_ready && !fb && !lcd_fb_alloc()) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
         }
         if (screen_on && lcd_ready) {
             lcd_clear(0x0000);

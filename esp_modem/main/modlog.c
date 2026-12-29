@@ -1,6 +1,10 @@
-// Inel de loguri (ultimele linii ESP_LOG) pentru pagina web /api/logs
+// Inel de loguri (ultimele linii ESP_LOG) pentru pagina web /api/logs.
+// Optional: inelul (~7.7 KB) e alocat pe heap DOAR cat logurile sunt pornite din portal;
+// implicit e OPRIT (si dupa reboot revine oprit), ca sa nu manance RAM degeaba.
+// Pe consola UART se scrie mereu.
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -8,19 +12,42 @@
 #include "esp_timer.h"
 #include "modlog.h"
 
-// inelul sta in RAM statica: 120 x 182 B ~= 22 KB luau din SRAM-ul pe care il impartim cu heap-ul
-// (heap-ul ramanea la ~11 KB => JSON-urile de notificari si DHCP-ul nu mai incapeau)
 #define LOG_LINES 48
 #define LOG_LINE_LEN 128
 #define LOG_STORE_LEN (LOG_LINE_LEN + 32)
 
-static char s_lines[LOG_LINES][LOG_STORE_LEN];
+static char (*s_lines)[LOG_STORE_LEN];   // NULL = loguri oprite (fara RAM ocupat)
 static int s_head;      // urmatorul index de scriere
 static int s_count;
 static SemaphoreHandle_t s_mtx;
 static char s_cur[LOG_LINE_LEN];
 static size_t s_cur_len;
 static int64_t s_t0;
+
+bool modlog_enabled(void) { return s_lines != NULL; }
+
+void modlog_set_enabled(bool on)
+{
+    if (on) {
+        if (!s_lines) {
+            char (*p)[LOG_STORE_LEN] = malloc((size_t)LOG_LINES * LOG_STORE_LEN);
+            if (!p) return;   // fara memorie: ramane oprit
+            memset(p, 0, (size_t)LOG_LINES * LOG_STORE_LEN);
+            if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
+            s_lines = p;
+            s_head = 0; s_count = 0; s_cur_len = 0;
+            s_t0 = esp_timer_get_time();
+            if (s_mtx) xSemaphoreGive(s_mtx);
+        }
+    } else if (s_lines) {
+        if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
+        char (*old)[LOG_STORE_LEN] = s_lines;
+        s_lines = NULL;
+        s_head = 0; s_count = 0; s_cur_len = 0;
+        if (s_mtx) xSemaphoreGive(s_mtx);
+        free(old);
+    }
+}
 
 static void push_line_locked(const char *text, size_t len)
 {
@@ -79,8 +106,10 @@ static int modlog_vprintf(const char *fmt, va_list args)
 
     if (!s_mtx) return n;
     if (xSemaphoreTake(s_mtx, pdMS_TO_TICKS(20)) == pdTRUE) {
-        size_t len = (size_t)n < sizeof buf ? (size_t)n : sizeof buf - 1;
-        for (size_t i = 0; i < len; i++) feed_char_locked(buf[i]);
+        if (s_lines) {
+            size_t len = (size_t)n < sizeof buf ? (size_t)n : sizeof buf - 1;
+            for (size_t i = 0; i < len; i++) feed_char_locked(buf[i]);
+        }
         xSemaphoreGive(s_mtx);
     }
     return n;
@@ -90,6 +119,7 @@ void modlog_init(void)
 {
     s_t0 = esp_timer_get_time();
     s_mtx = xSemaphoreCreateMutex();
+    // default OPRIT: inelul se aloca doar la modlog_set_enabled(true) din portal
     esp_log_set_vprintf(&modlog_vprintf);
 }
 
@@ -98,15 +128,17 @@ size_t modlog_dump(char *out, size_t outsz)
     if (!out || outsz < 2) return 0;
     size_t o = 0;
     if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
-    int start = (s_count == LOG_LINES) ? s_head : 0;
-    for (int k = 0; k < s_count && o + 2 < outsz; k++) {
-        int idx = (start + k) % LOG_LINES;
-        size_t l = strlen(s_lines[idx]);
-        size_t avail = outsz - 1 - o;
-        if (l > avail) l = avail;
-        memcpy(out + o, s_lines[idx], l);
-        o += l;
-        if (o + 1 < outsz) out[o++] = '\n';
+    if (s_lines) {
+        int start = (s_count == LOG_LINES) ? s_head : 0;
+        for (int k = 0; k < s_count && o + 2 < outsz; k++) {
+            int idx = (start + k) % LOG_LINES;
+            size_t l = strlen(s_lines[idx]);
+            size_t avail = outsz - 1 - o;
+            if (l > avail) l = avail;
+            memcpy(out + o, s_lines[idx], l);
+            o += l;
+            if (o + 1 < outsz) out[o++] = '\n';
+        }
     }
     out[o] = 0;
     if (s_mtx) xSemaphoreGive(s_mtx);
@@ -117,8 +149,8 @@ void modlog_win(modlog_win_t *w)
 {
     if (!w) return;
     if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
-    w->total = s_count;
-    w->start = (s_count == LOG_LINES) ? s_head : 0;
+    w->total = s_lines ? s_count : 0;
+    w->start = (s_lines && s_count == LOG_LINES) ? s_head : 0;
     if (s_mtx) xSemaphoreGive(s_mtx);
 }
 
@@ -129,7 +161,7 @@ size_t modlog_read(const modlog_win_t *w, int *cursor, char *out, size_t outsz)
     if (!w || !cursor || !out || outsz < 2) return 0;
     size_t o = 0;
     if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
-    while (*cursor < w->total) {
+    while (s_lines && *cursor < w->total) {
         int idx = (w->start + *cursor) % LOG_LINES;
         size_t l = strlen(s_lines[idx]);
         size_t avail = outsz - 1 - o;

@@ -283,7 +283,7 @@ static void build_status_json(char *js, size_t jsz)
              "{\"fw\":%d,\"fw_str\":\"%s\",\"build\":\"%s %s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
              "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
-             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"minheap\":%u,\"ota\":\"%s\","
+             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"minheap\":%u,\"logon\":%d,\"ota\":\"%s\","
              "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d,"
              "\"msc\":%d,\"mcmd\":%u,\"sd\":%d,\"sderr\":%d,"
              "\"doff\":%d,\"autoscr\":%d,\"scrstate\":%d,\"lcd\":[",
@@ -291,7 +291,8 @@ static void build_status_json(char *js, size_t jsz)
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
              (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
-             (unsigned)esp_get_free_heap_size(), (unsigned)esp_get_minimum_free_heap_size(), ota_s,
+             (unsigned)esp_get_free_heap_size(), (unsigned)esp_get_minimum_free_heap_size(),
+             modlog_enabled() ? 1 : 0, ota_s,
              smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on(),
              msc_open, msc_cmds, sd_ok, sd_err, smeg_display_is_off() ? 1 : 0,
              eem_auto_screen(), eem_screen_state());
@@ -451,6 +452,18 @@ static esp_err_t http_scan(httpd_req_t *req)
 static esp_err_t http_logs(httpd_req_t *req)
 {
     smeg_crumb("h_logs");
+    // /api/logs?on=1 / ?on=0: porneste/opreste capturarea logurilor in RAM (doar sesiunea curenta; la reboot e oprit)
+    char onb[8];
+    if (get_param(req, "on", onb, sizeof onb) && onb[0]) {
+        modlog_set_enabled(onb[0] == '1');
+        char js[96];
+        snprintf(js, sizeof js, "{\"ok\":true,\"on\":%d,\"heap\":%u}",
+                 modlog_enabled() ? 1 : 0, (unsigned)esp_get_free_heap_size());
+        httpd_resp_set_type(req, "application/json; charset=utf-8");
+        hdr_cors(req);
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        return httpd_resp_sendstr(req, js);
+    }
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     hdr_cors(req);
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");

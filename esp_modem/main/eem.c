@@ -502,6 +502,7 @@ static void msc_start_in(uint8_t rhport)
     if (s_msc_small) {
         chunk = s_msc_total - s_msc_done;
         if (chunk > 512) chunk = 512;
+        s_msc_state = 1;
         usbd_edpt_xfer(rhport, s_msc_in, s_msc_data + s_msc_done, (uint16_t)chunk, false);
     } else {
         uint32_t off = s_msc_done & 511;
@@ -521,6 +522,7 @@ static void msc_start_in(uint8_t rhport)
         }
         chunk = 512 - off;
         if (chunk > s_msc_total - s_msc_done) chunk = s_msc_total - s_msc_done;
+        s_msc_state = 1;
         usbd_edpt_xfer(rhport, s_msc_in, s_msc_data + off, (uint16_t)chunk, false);
     }
 }
@@ -530,6 +532,7 @@ static void msc_start_out(uint8_t rhport)
     if (s_msc_done >= s_msc_total) { msc_send_csw(rhport); return; }
     uint32_t chunk = s_msc_total - s_msc_done;
     if (chunk > 512) chunk = 512;
+    s_msc_state = 2;
     usbd_edpt_xfer(rhport, s_msc_out, s_msc_data, (uint16_t)chunk, false);
 }
 
@@ -557,6 +560,8 @@ static void msc_command(uint8_t rhport, uint32_t n)
     bool dir_in = (s_cbw[12] & 0x80) != 0;
     uint8_t op = s_cbw[15], status = 0;
     s_msc_cmds++;
+    if (s_msc_cmds <= 40)
+        ESP_LOGI(TAG, "MSC #%u op=%02x len=%u %s", (unsigned)s_msc_cmds, op, (unsigned)s_msc_want, dir_in ? "in" : "out");
     uint32_t have = 0;
     s_msc_status = 0; s_msc_residue = 0;
     memset(s_msc_data, 0, sizeof s_msc_data);
@@ -597,6 +602,15 @@ static void msc_command(uint8_t rhport, uint32_t n)
     case 0x00:                                   // TEST UNIT READY
         if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; }
         break;
+    case 0x23: {                                 // READ FORMAT CAPACITIES (Windows, discuri amovibile)
+        if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
+        uint32_t blocks = (uint32_t)s_sd_card->csd.capacity;
+        s_msc_data[3] = 8;
+        s_msc_data[4] = blocks >> 24; s_msc_data[5] = blocks >> 16; s_msc_data[6] = blocks >> 8; s_msc_data[7] = blocks;
+        s_msc_data[8] = 0x02;                    // mediu formatat
+        s_msc_data[10] = 0x02;                   // 512 B/sector
+        have = 12; break;
+    }
     case 0x25: {                                 // READ CAPACITY(10)
         if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
         uint32_t last = (uint32_t)s_sd_card->csd.capacity - 1;
@@ -658,14 +672,23 @@ static void msc_command(uint8_t rhport, uint32_t n)
         s_msc_status = status;
         s_msc_total = 0; s_msc_done = 0;
         s_msc_residue = s_msc_want;
-        msc_send_csw(rhport);
+        ESP_LOGW(TAG, "MSC op=%02x esuat sk=%u asc=%02x", op, s_sense_key, s_asc);
+        if (s_msc_want && dir_in) {              // host asteapta date: pachet gol, apoi CSW
+            s_msc_small = true; s_msc_state = 1;
+            usbd_edpt_xfer(rhport, s_msc_in, s_msc_data, 0, false);
+        } else if (s_msc_want) {                 // host trimite date: le aruncam, apoi CSW
+            s_msc_small = true; s_msc_total = s_msc_want;
+            msc_start_out(rhport);
+        } else {
+            msc_send_csw(rhport);
+        }
         return;
     }
     if (s_msc_want == 0 || have == 0) {
         s_msc_total = 0; s_msc_done = 0; s_msc_residue = 0;
         if (!dir_in && s_msc_want > 0) {
             // comanda fara date dar host trimite date: primim si aruncam
-            s_msc_small = false; s_msc_is_read = false; s_msc_total = s_msc_want; s_msc_done = 0;
+            s_msc_small = true; s_msc_is_read = false; s_msc_total = s_msc_want; s_msc_done = 0;
             msc_start_out(rhport); return;
         }
         msc_send_csw(rhport);

@@ -350,7 +350,8 @@ static bool sd_ensure_locked(void)
     slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
     esp_vfs_fat_sdmmc_mount_config_t mc = {
         .format_if_mount_failed = false,
-        .max_files = 5,
+        // max_files mic + CONFIG_FATFS_SECTOR_512: contextul VFS/FATFS cere ~1 KB in loc de ~20 KB
+        .max_files = 3,
         .allocation_unit_size = 16 * 1024,
     };
     sdmmc_card_t *card = NULL;

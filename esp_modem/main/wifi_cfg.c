@@ -436,18 +436,19 @@ static esp_err_t http_logs(httpd_req_t *req)
 {
     smeg_crumb("h_logs");
     ESP_LOGI(TAG, "HTTP80 /api/logs");
-    char *buf = malloc(20480);
-    if (!buf) {
-        httpd_resp_set_status(req, "500 Internal Server Error");
-        return httpd_resp_sendstr(req, "no mem");
-    }
-    size_t n = modlog_dump(buf, 20480);
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     hdr_cors(req);
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t r = httpd_resp_send(req, buf, n);
-    free(buf);
-    return r;
+    // trimitem inelul pe bucati (buffer pe stiva), fara malloc mare: heap-ul e la limita
+    char buf[2048];
+    modlog_win_t win;
+    modlog_win(&win);
+    int cur = 0;
+    size_t n;
+    while ((n = modlog_read(&win, &cur, buf, sizeof buf)) > 0) {
+        if (httpd_resp_send_chunk(req, buf, n) != ESP_OK) break;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
 }
 
 
@@ -551,13 +552,13 @@ static esp_err_t http_upload(httpd_req_t *req)
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"card\"}");
     }
-    uint8_t *buf = malloc(8192);
+    uint8_t *buf = malloc(4096);
     if (!buf) { eem_sd_lock(); fclose(f); eem_sd_unlock(); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
     int remaining = (int)req->content_len;
     int written = 0;
     bool ok = true;
     while (remaining > 0) {
-        int to_read = remaining > 8192 ? 8192 : remaining;
+        int to_read = remaining > 4096 ? 4096 : remaining;
         int r = httpd_req_recv(req, (char *)buf, to_read);
         if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
         if (r <= 0) { ok = false; break; }
@@ -606,13 +607,13 @@ static esp_err_t http_files(httpd_req_t *req)
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"open\"}");
     }
-    char *out = malloc(16384);
+    char *out = malloc(8192);
     if (!out) { closedir(d); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
     size_t len = 0;
-    json_app(out, 16384, &len, "{\"ok\":true,\"dir\":\"%s\",\"items\":[", sdir);
+    json_app(out, 8192, &len, "{\"ok\":true,\"dir\":\"%s\",\"items\":[", sdir);
     int n = 0;
     struct dirent *de;
-    while ((de = readdir(d)) != NULL && n < 120) {
+    while ((de = readdir(d)) != NULL && n < 60) {
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
         char full[600]; struct stat st;
         snprintf(full, sizeof full, "%s/%s", path, de->d_name);
@@ -620,11 +621,11 @@ static esp_err_t http_files(httpd_req_t *req)
         long long sz = sr == 0 ? (long long)st.st_size : -1;
         int isdir = sr == 0 && S_ISDIR(st.st_mode);
         char nj[220]; jesc(nj, sizeof nj, de->d_name);
-        json_app(out, 16384, &len, "%s{\"name\":\"%s\",\"size\":%lld,\"dir\":%d}", n ? "," : "", nj, sz, isdir);
+        json_app(out, 8192, &len, "%s{\"name\":\"%s\",\"size\":%lld,\"dir\":%d}", n ? "," : "", nj, sz, isdir);
         n++;
     }
     closedir(d);
-    json_app(out, 16384, &len, "]}");
+    json_app(out, 8192, &len, "]}");
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     esp_err_t r = httpd_resp_send(req, out, len);

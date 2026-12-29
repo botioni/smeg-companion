@@ -110,3 +110,34 @@ size_t modlog_dump(char *out, size_t outsz)
     if (s_mtx) xSemaphoreGive(s_mtx);
     return o;
 }
+
+void modlog_win(modlog_win_t *w)
+{
+    if (!w) return;
+    if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
+    w->total = s_count;
+    w->start = (s_count == LOG_LINES) ? s_head : 0;
+    if (s_mtx) xSemaphoreGive(s_mtx);
+}
+
+// Copiaza in `out` liniile complete de la cursorul `*cursor` cat incape in `outsz`
+// (nu taie o linie; o ia in chunkul urmator). Returneaza bytes copiati; 0 = gata.
+size_t modlog_read(const modlog_win_t *w, int *cursor, char *out, size_t outsz)
+{
+    if (!w || !cursor || !out || outsz < 2) return 0;
+    size_t o = 0;
+    if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
+    while (*cursor < w->total) {
+        int idx = (w->start + *cursor) % LOG_LINES;
+        size_t l = strlen(s_lines[idx]);
+        size_t avail = outsz - 1 - o;
+        if (l + 1 > avail) break;
+        memcpy(out + o, s_lines[idx], l);
+        o += l;
+        out[o++] = '\n';
+        (*cursor)++;
+    }
+    if (s_mtx) xSemaphoreGive(s_mtx);
+    out[o] = 0;
+    return o;
+}

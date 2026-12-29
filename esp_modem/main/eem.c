@@ -120,6 +120,7 @@ static const uint8_t s_cfg_desc[CFG_LEN] = {
 // ---------------- stare ----------------
 static uint8_t s_ep_in, s_ep_out;
 static uint8_t s_msc_in, s_msc_out;
+static uint8_t s_msc_itf, s_eem_itf;
 static uint8_t s_msc_state;             // 0 asteapta CBW, 1 date, 2 CSW
 static volatile bool s_mounted;
 static volatile bool s_tx_busy;
@@ -283,6 +284,7 @@ static void d_reset(uint8_t rhport)
     (void)rhport;
     s_ep_in = s_ep_out = 0;
     s_msc_in = s_msc_out = 0;
+    s_msc_itf = 0; s_eem_itf = 1;
     s_msc_state = 0;
     s_tx_busy = false;
     s_zlp_pending = false;
@@ -355,7 +357,15 @@ static bool sd_ensure(void)
 static void msc_wait_cbw(uint8_t rhport)
 {
     s_msc_state = 0;
-    usbd_edpt_xfer(rhport, s_msc_out, s_cbw, sizeof s_cbw, false);
+    if (s_msc_out && usbd_edpt_ready(rhport, s_msc_out))
+        usbd_edpt_xfer(rhport, s_msc_out, s_cbw, 31, false);
+}
+static void msc_bot_reset(void)
+{
+    s_msc_state = 0;
+    s_msc_total = s_msc_done = s_msc_residue = 0;
+    s_msc_small = false;
+    s_sense_key = s_asc = 0;
 }
 static void msc_send_csw(uint8_t rhport)
 {
@@ -436,8 +446,11 @@ static void msc_command(uint8_t rhport, uint32_t n)
             else if (page == 0x83) { s_msc_data[1]=0x83; s_msc_data[3]=4; s_msc_data[4]=0x01; s_msc_data[5]=0x01; s_msc_data[6]=0x00; s_msc_data[7]=0x01; have=8; }
             else { status = 1; s_sense_key=5; s_asc=0x24; }
         } else {
+            s_msc_data[0] = 0x00;                // direct access block device
             s_msc_data[1] = 0x80;                // amovibil
-            s_msc_data[2] = 0x02; s_msc_data[3] = 0x02; s_msc_data[4] = 31;
+            s_msc_data[2] = 0x04;                // SCSI-2/SPC-2
+            s_msc_data[3] = 0x02;
+            s_msc_data[4] = 31;
             memcpy(s_msc_data + 8, "SMEG    ", 8);
             memcpy(s_msc_data + 16, "SD Card         ", 16);
             memcpy(s_msc_data + 32, "0001", 4);
@@ -449,9 +462,14 @@ static void msc_command(uint8_t rhport, uint32_t n)
         s_msc_data[0] = 0x70; s_msc_data[2] = s_sense_key; s_msc_data[7] = 10; s_msc_data[12] = s_asc;
         s_sense_key = s_asc = 0;
         have = 18; break;
-    case 0x1A: s_msc_data[0] = 3; have = 4; break;           // MODE SENSE(6)
+    case 0x1A: {                                 // MODE SENSE(6)
+        s_msc_data[0] = 3; have = 4;
+        uint8_t page = s_cbw[17] & 0x3F;
+        if (page == 0x3F) { have = 4; }
+        break;
+    }
     case 0x5A: s_msc_data[1] = 6; have = 8; break;           // MODE SENSE(10)
-    case 0x1E: case 0x1B: case 0x2F: case 0x35: break;        // PREVENT ALLOW / START STOP / VERIFY / SYNC
+    case 0x1E: case 0x1B: case 0x2F: case 0x35: case 0x91: break; // PREVENT / START STOP / VERIFY / SYNC(10/16)
     case 0x00:                                   // TEST UNIT READY
         if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; }
         break;
@@ -462,10 +480,26 @@ static void msc_command(uint8_t rhport, uint32_t n)
         s_msc_data[4] = 0; s_msc_data[5] = 0; s_msc_data[6] = 0x02; s_msc_data[7] = 0;
         have = 8; break;
     }
-    case 0x28: case 0xA8: {                      // READ(10)/(12)
+    case 0x9E: {                                 // SERVICE ACTION IN(16) / READ CAPACITY(16)
+        if ((s_cbw[16] & 0x1F) != 0x10) { status = 1; s_sense_key = 5; s_asc = 0x20; break; }
         if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
-        uint32_t lba = be32(s_cbw + 17);
-        uint32_t cnt = (op == 0x28) ? ((uint32_t)s_cbw[22] << 8 | s_cbw[23]) : be32(s_cbw + 21);
+        uint64_t last = (uint64_t)((uint32_t)s_sd_card.csd.capacity - 1);
+        for (int i = 0; i < 8; i++) s_msc_data[i] = (uint8_t)(last >> (56 - 8 * i));
+        s_msc_data[8] = 0; s_msc_data[9] = 0; s_msc_data[10] = 0x02; s_msc_data[11] = 0;
+        have = 32; break;
+    }
+    case 0xA0: {                                 // REPORT LUNS
+        memset(s_msc_data, 0, 16);
+        s_msc_data[3] = 8;                       // LUN list length = 8
+        have = 16; break;
+    }
+    case 0x28: case 0xA8: case 0x88: {           // READ(10)/(12)/(16)
+        if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
+        uint32_t lba = (op == 0x88) ? be32(s_cbw + 21) : be32(s_cbw + 17);
+        uint32_t cnt;
+        if (op == 0x28) cnt = ((uint32_t)s_cbw[22] << 8) | s_cbw[23];
+        else if (op == 0xA8) cnt = be32(s_cbw + 21);
+        else cnt = be32(s_cbw + 25);
         if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card.csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
         uint32_t total = cnt * 512;
         if (s_msc_want && s_msc_want < total) total = s_msc_want;
@@ -475,11 +509,14 @@ static void msc_command(uint8_t rhport, uint32_t n)
         if (s_msc_total == 0) { msc_send_csw(rhport); return; }
         msc_start_in(rhport); return;
     }
-    case 0x2A: case 0xAA: {                      // WRITE(10)/(12)
+    case 0x2A: case 0xAA: case 0x8A: {           // WRITE(10)/(12)/(16)
         if (!sd_ensure()) { status = 1; s_sense_key = 2; s_asc = 0x3A; break; }
         if (!dir_in) {
-            uint32_t lba = be32(s_cbw + 17);
-            uint32_t cnt = (op == 0x2A) ? ((uint32_t)s_cbw[22] << 8 | s_cbw[23]) : be32(s_cbw + 21);
+            uint32_t lba = (op == 0x8A) ? be32(s_cbw + 21) : be32(s_cbw + 17);
+            uint32_t cnt;
+            if (op == 0x2A) cnt = ((uint32_t)s_cbw[22] << 8) | s_cbw[23];
+            else if (op == 0xAA) cnt = be32(s_cbw + 21);
+            else cnt = be32(s_cbw + 25);
             if (cnt == 0 || lba + cnt > (uint32_t)s_sd_card.csd.capacity) { status = 1; s_sense_key = 5; s_asc = 0x21; break; }
             uint32_t total = cnt * 512;
             if (s_msc_want < total) total = s_msc_want;
@@ -543,6 +580,7 @@ static void msc_xfer(uint8_t rhport, uint8_t ep, xfer_result_t res, uint32_t n)
 static uint16_t d_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_t max_len)
 {
     if (itf->bInterfaceClass == 0x08) {
+        s_msc_itf = itf->bInterfaceNumber;
         uint16_t len = sizeof(tusb_desc_interface_t) + 2 * sizeof(tusb_desc_endpoint_t);
         if (max_len < len) return 0;
         if (!usbd_open_edpt_pair(rhport, tu_desc_next(itf), 2, TUSB_XFER_BULK, &s_msc_out, &s_msc_in)) return 0;
@@ -551,6 +589,7 @@ static uint16_t d_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_
         return len;
     }
     if (itf->bInterfaceClass != 0x02 || itf->bInterfaceSubClass != 0x0C || itf->bInterfaceProtocol != 0x07) return 0;
+    s_eem_itf = itf->bInterfaceNumber;
     uint16_t drv_len = sizeof(tusb_desc_interface_t) + 2 * sizeof(tusb_desc_endpoint_t);
     if (max_len < drv_len) return 0;
     if (!usbd_open_edpt_pair(rhport, tu_desc_next(itf), 2, TUSB_XFER_BULK, &s_ep_out, &s_ep_in)) return 0;
@@ -565,26 +604,61 @@ static uint16_t d_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_
 
 static bool d_control(uint8_t rhport, uint8_t stage, tusb_control_request_t const *req)
 {
-    if (stage != CONTROL_STAGE_SETUP) return true;
-    if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_STANDARD) {
-        if (req->bRequest == TUSB_REQ_SET_INTERFACE) {
-            ESP_LOGI(TAG, "SET_INTERFACE alt=%u", req->wValue);
+    if (stage != CONTROL_STAGE_SETUP) {
+        if (stage == CONTROL_STAGE_ACK && req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS &&
+            req->bmRequestType_bit.recipient == TUSB_REQ_RCPT_INTERFACE &&
+            (uint8_t)tu_u16_low(req->wIndex) == s_msc_itf && req->bRequest == 0xFF) {
+            msc_bot_reset();
+            msc_wait_cbw(rhport);
+        }
+        return true;
+    }
+    uint8_t type = req->bmRequestType_bit.type;
+    uint8_t rcpt = req->bmRequestType_bit.recipient;
+    if (type == TUSB_REQ_TYPE_STANDARD) {
+        if (rcpt == TUSB_REQ_RCPT_INTERFACE) {
+            if (req->bRequest == TUSB_REQ_SET_INTERFACE) {
+                ESP_LOGI(TAG, "SET_INTERFACE itf=%u alt=%u", (unsigned)tu_u16_low(req->wIndex), (unsigned)req->wValue);
+                return tud_control_status(rhport, req);
+            }
+            if (req->bRequest == TUSB_REQ_GET_INTERFACE) {
+                static uint8_t alt = 0;
+                return tud_control_xfer(rhport, req, &alt, 1);
+            }
+            if (req->bRequest == TUSB_REQ_GET_STATUS) {
+                uint16_t st = 0;
+                return tud_control_xfer(rhport, req, &st, 2);
+            }
+            return false;
+        }
+        if (rcpt == TUSB_REQ_RCPT_ENDPOINT) {
+            uint8_t ep = (uint8_t)tu_u16_low(req->wIndex);
+            if (req->bRequest == TUSB_REQ_CLEAR_FEATURE && req->wValue == TUSB_REQ_FEATURE_EDPT_HALT) {
+                ESP_LOGI(TAG, "CLEAR_HALT ep=0x%02x state=%u", ep, s_msc_state);
+                if (ep == s_msc_out && s_msc_state == 0) msc_wait_cbw(rhport);
+                else if (ep == s_msc_in && s_msc_state == 3) usbd_edpt_xfer(rhport, s_msc_in, s_csw, sizeof s_csw, false);
+                return true;
+            }
+            if (req->bRequest == TUSB_REQ_SET_FEATURE) return true;
+            return false;
+        }
+        return false;
+    }
+    if (type == TUSB_REQ_TYPE_CLASS && rcpt == TUSB_REQ_RCPT_INTERFACE) {
+        uint8_t itf = (uint8_t)tu_u16_low(req->wIndex);
+        if (itf != s_msc_itf) return false;
+        if (req->bRequest == 0xFE) {          // Get Max LUN
+            static uint8_t lun = 0;
+            return tud_control_xfer(rhport, req, &lun, 1);
+        }
+        if (req->bRequest == 0xFF) {          // Bulk-Only Mass Storage Reset
+            ESP_LOGI(TAG, "BOT reset");
+            msc_bot_reset();
+            msc_wait_cbw(rhport);
             return tud_control_status(rhport, req);
         }
-        if (req->bRequest == TUSB_REQ_GET_INTERFACE) {
-            static uint8_t alt = 0;
-            return tud_control_xfer(rhport, req, &alt, 1);
-        }
     }
-    if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS && req->bRequest == 0xFE) {   // Get Max LUN
-        static uint8_t lun = 0;
-        return tud_control_xfer(rhport, req, &lun, 1);
-    }
-    if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS && req->bRequest == 0xFF) {   // Bulk-Only Reset
-        s_msc_state = 0;
-        return tud_control_status(rhport, req);
-    }
-    ESP_LOGW(TAG, "control necunoscut type=%u req=0x%02x", req->bmRequestType_bit.type, req->bRequest);
+    ESP_LOGW(TAG, "control necunoscut type=%u rcpt=%u req=0x%02x", type, rcpt, req->bRequest);
     return false;
 }
 

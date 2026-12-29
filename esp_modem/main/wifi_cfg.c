@@ -607,13 +607,15 @@ static esp_err_t http_files(httpd_req_t *req)
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"open\"}");
     }
-    char *out = malloc(8192);
-    if (!out) { closedir(d); httpd_resp_set_status(req, "500 Internal Server Error"); return httpd_resp_sendstr(req, "no mem"); }
-    size_t len = 0;
-    json_app(out, 8192, &len, "{\"ok\":true,\"dir\":\"%s\",\"items\":[", sdir);
+    // JSON trimis pe bucati (buffer pe stiva), fara malloc mare: heap-ul e la limita dupa mount-ul FATFS
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    char buf[512];
+    int len = snprintf(buf, sizeof buf, "{\"ok\":true,\"dir\":\"%s\",\"items\":[", sdir);
+    esp_err_t r = httpd_resp_send_chunk(req, buf, len);
     int n = 0;
     struct dirent *de;
-    while ((de = readdir(d)) != NULL && n < 60) {
+    while (r == ESP_OK && (de = readdir(d)) != NULL && n < 60) {
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
         char full[600]; struct stat st;
         snprintf(full, sizeof full, "%s/%s", path, de->d_name);
@@ -621,15 +623,14 @@ static esp_err_t http_files(httpd_req_t *req)
         long long sz = sr == 0 ? (long long)st.st_size : -1;
         int isdir = sr == 0 && S_ISDIR(st.st_mode);
         char nj[220]; jesc(nj, sizeof nj, de->d_name);
-        json_app(out, 8192, &len, "%s{\"name\":\"%s\",\"size\":%lld,\"dir\":%d}", n ? "," : "", nj, sz, isdir);
+        len = snprintf(buf, sizeof buf, "%s{\"name\":\"%s\",\"size\":%lld,\"dir\":%d}", n ? "," : "", nj, sz, isdir);
+        if (len >= (int)sizeof buf) len = (int)sizeof buf - 1;
+        r = httpd_resp_send_chunk(req, buf, len);
         n++;
     }
     closedir(d);
-    json_app(out, 8192, &len, "]}");
-    httpd_resp_set_type(req, "application/json; charset=utf-8");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t r = httpd_resp_send(req, out, len);
-    free(out);
+    if (r == ESP_OK) r = httpd_resp_send_chunk(req, "]}", 2);
+    if (r == ESP_OK) r = httpd_resp_send_chunk(req, NULL, 0);
     return r;
 }
 

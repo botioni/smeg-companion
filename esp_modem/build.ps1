@@ -1,9 +1,13 @@
 Set-Location $PSScriptRoot
 . C:\Espressif\esp-idf\export.ps1 | Out-Null
 # sdkconfig.defaults se aplica doar la generarea sdkconfig: daca sdkconfig-ul vechi nu are
-# CONFIG_FATFS_SECTOR_512=y (necesar ca montarea SD/FATFS sa incapa in heap), il regeneram.
-if ((Test-Path sdkconfig) -and -not (Select-String -Path sdkconfig -Pattern '^CONFIG_FATFS_SECTOR_512=y' -Quiet)) {
-    Remove-Item sdkconfig, sdkconfig.old -ErrorAction SilentlyContinue
+# CONFIG_FATFS_SECTOR_512=y + CONFIG_WL_SECTOR_SIZE_512=y (FF_MAX_SS=512, necesar ca montarea
+# SD/FATFS sa incapa in heap), il regeneram.
+if (Test-Path sdkconfig) {
+    $sc = Get-Content sdkconfig -Raw -ErrorAction SilentlyContinue
+    if (($sc -notmatch 'CONFIG_FATFS_SECTOR_512=y') -or ($sc -notmatch 'CONFIG_WL_SECTOR_SIZE_512=y')) {
+        Remove-Item sdkconfig, sdkconfig.old -ErrorAction SilentlyContinue
+    }
 }
 if ($args -contains "flash") {
     idf.py build flash monitor

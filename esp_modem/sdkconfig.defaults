@@ -49,3 +49,6 @@ CONFIG_TINYUSB_DESC_CDC_STRING="HUAWEI Mobile Connect - 3G Modem"
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
 CONFIG_FATFS_SECTOR_512=y
+# FF_MAX_SS = max(FATFS_SECTOR, WL_SECTOR): si WL pe 512 ca FF_MAX_SS sa fie 512
+# (bufferul per-FIL scade de la 4 KB la 512 B -> mount-ul FATFS nu mai mananca ~12 KB de heap)
+CONFIG_WL_SECTOR_SIZE_512=y

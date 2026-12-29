@@ -689,6 +689,17 @@ final class PortalServer {
             android.os.BatteryManager bm = (android.os.BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
             int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
             boolean chg = bm.isCharging();
+            // isCharging() poate da false pe unele telefoane/incarcatoare slabe; verificam si intentul lipicios
+            try {
+                android.content.Intent bi = ctx.registerReceiver(null,
+                        new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+                if (bi != null) {
+                    int st = bi.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+                    int plug = bi.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
+                    if (plug != 0 || st == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                            || st == android.os.BatteryManager.BATTERY_STATUS_FULL) chg = true;
+                }
+            } catch (Throwable ignored) { }
             b.append("\"battery\":").append(pct).append(",\"charging\":").append(chg);
         } catch (Throwable e) {
             b.append("\"battery\":-1,\"charging\":false");

@@ -211,9 +211,9 @@ function drawN(){
   if(!tot)h+='<div style="position:absolute;left:0;right:0;top:140px;text-align:center;font-size:24px;color:#7fbbe8">Nicio notificare</div>';
   h+='<div class="g" style="left:240px;top:316px;width:180px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';
   if(tot>per){
-    h+='<div class="g" style="left:20px;top:316px;width:90px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff;opacity:'+(NO>0?1:0.35)+'" onclick="nMove(-5)">&#9650;</div>';
-    h+='<div class="g" style="left:548px;top:316px;width:90px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff;opacity:'+(NO<tot-per?1:0.35)+'" onclick="nMove(5)">&#9660;</div>';
-    h+='<div style="position:absolute;left:440px;top:316px;width:100px;height:40px;line-height:40px;text-align:center;font-size:18px;color:#7fbbe8">'+(NO+1)+'-'+e+' / '+tot+'</div>';}
+    h+='<div class="g" style="left:10px;top:316px;width:110px;height:40px;line-height:40px;text-align:center;font-size:18px;color:#fff;opacity:'+(NO>0?1:0.35)+'" onclick="nMove(-5)">PAG -</div>';
+    h+='<div class="g" style="left:540px;top:316px;width:110px;height:40px;line-height:40px;text-align:center;font-size:18px;color:#fff;opacity:'+(NO<tot-per?1:0.35)+'" onclick="nMove(5)">PAG +</div>';
+    h+='<div style="position:absolute;left:420px;top:316px;width:114px;height:40px;line-height:40px;text-align:center;font-size:16px;color:#7fbbe8">'+(NO+1)+'-'+e+' / '+tot+'</div>';}
   $('ovp').innerHTML=h;$('ovl').style.display='block';
 }
 function showN(i){if(DRG)return;var it=PG[i];if(!it)return;itemN(it.id);}

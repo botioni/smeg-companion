@@ -234,7 +234,6 @@ public class MainActivity extends Activity {
         root.addView(button("Muzica pe card (WiFi)", true, this::pickMusic), lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
         root.addView(button("Pagina unitate: scrie in ESP + instaleaza (WiFi)", true, this::showPageDialog), lp(6, 16));
-        root.addView(button("REPARA pagina unitate (portal local)", true, this::repairPortal), lp(6, 4));
 
         // location card
         LinearLayout loc = new LinearLayout(this);
@@ -647,21 +646,6 @@ public class MainActivity extends Activity {
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
-
-    private void repairPortal() {
-        toast("Repar portalul unitatii (URL local)...");
-        new Thread(() -> {
-            StringBuilder lg = new StringBuilder();
-            try { PageDeploy.repairLocalPortal(getApplicationContext(), lg); }
-            catch (Exception e) { lg.append("Eroare: ").append(e).append("\n"); }
-            final String msg = lg.toString();
-            ui.post(() -> new AlertDialog.Builder(this)
-                    .setTitle("Repara pagina unitate")
-                    .setMessage(msg)
-                    .setPositiveButton("OK", null)
-                    .show());
-        }, "repair-portal").start();
-    }
 
     private void switchScreenInternet() {
         PortalServer.sendScreenInternet();

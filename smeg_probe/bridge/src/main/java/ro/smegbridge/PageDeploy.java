@@ -402,27 +402,6 @@ final class PageDeploy {
         return log.toString();
     }
 
-    /** Rescrie URL_PSA_portal pe fisierul local (pagina build 28) si salveaza up_config.
-     *  Nu are nevoie de WiFi AP; merge prin PAN/telnet. */
-    static String repairLocalPortal(Context c, StringBuilder log) {
-        log.append("Tinta: ").append(targetLabel(c)).append("\n");
-        String ll = runUnit(c, "ll(\"/USER_DATA/internet_user\",1)", 5000);
-        log.append("ll: ").append(shortOut(ll)).append("\n");
-        if (ll == null || !ll.toLowerCase().contains("our.html")) {
-            log.append("ATENTIE: nu gasesc /USER_DATA/internet_user/our.html. Pune intai pagina din Bridge (WiFi) sau de pe stick.\n");
-            return log.toString();
-        }
-        String suf = String.valueOf(System.currentTimeMillis() % 100000);
-        String setCmd = "taskSpawn(\"tUrlFix" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", \"/USER_DATA/internet_user/our.html\", 0)";
-        log.append("portal local: ").append(shortOut(runUnit(c, setCmd, 4000))).append("\n");
-        String saveCmd = "taskSpawn(\"tDbSaveFix" + suf + "\", 100, 0, 30000, 0x010fc454, \"up_config\")";
-        log.append("save db: ").append(shortOut(runUnit(c, saveCmd, 4000))).append("\n");
-        String getCmd = "taskSpawn(\"tGpFix" + suf + "\", 100, 0, 30000, 0x01114ba4, \"up_config\", \"internet\", \"URL_PSA_portal\")";
-        log.append("verif: ").append(shortOut(runUnit(c, getCmd, 4000))).append("\n");
-        log.append("Gata. Inchide si redeschide aplicatia Internet pe unitate (sau reboot).\n");
-        return log.toString();
-    }
-
     static String restoreOriginal(Context c, StringBuilder log) {
         log.append("Tinta: ").append(targetLabel(c)).append("\n");
         log.append("restaurez our.html din backup (daca exista)...\n");

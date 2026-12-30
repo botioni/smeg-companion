@@ -6,7 +6,8 @@ Set-Location $PSScriptRoot
 if (Test-Path sdkconfig) {
     $sc = Get-Content sdkconfig -Raw -ErrorAction SilentlyContinue
     if (($sc -notmatch 'CONFIG_FATFS_SECTOR_512=y') -or ($sc -notmatch 'CONFIG_WL_SECTOR_SIZE_512=y') -or
-        ($sc -notmatch 'CONFIG_BT_NIMBLE_SECURITY_ENABLE=y') -or ($sc -notmatch 'CONFIG_BT_NIMBLE_NVS_PERSIST=y')) {
+        ($sc -notmatch 'CONFIG_BT_NIMBLE_SECURITY_ENABLE=y') -or ($sc -notmatch 'CONFIG_BT_NIMBLE_NVS_PERSIST=y') -or
+        ($sc -notmatch 'CONFIG_BT_NIMBLE_MAX_BONDS=1')) {
         Remove-Item sdkconfig, sdkconfig.old -ErrorAction SilentlyContinue
     }
 }

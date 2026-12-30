@@ -25,6 +25,8 @@
 
 static const char *TAG = "blesrv";
 #define DEVICE_NAME "SMEG-BRIDGE"
+// cheia trimisa de APK in fiecare linie BLE (JSON); fara ea ESP-ul ignora linia
+#define BLE_TOKEN "smeg-ble-7c1d9a42e6b8"
 #define RX_BUF_MAX 8192
 // s_rx_buf tine doar o linie BLE: JSON principal (~2 KB) sau {"nfull":...} (max 5200 + antet)
 // -> 5632 in loc de 8192 (s_latest ramane 8192: 2800 principal + 5392 nfull)
@@ -104,10 +106,17 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
         if (c == '\n' || c == '\r') {
             if (s_rx_len > 0) {
                 s_rx_buf[s_rx_len] = 0;
-                if (s_rx_len > 20 && strncmp(s_rx_buf, "{\"nfull\":", 9) == 0) {
-                    if (s_rx_buf[s_rx_len - 1] == '}')
-                        store_nfull(s_rx_buf + 9, s_rx_len - 10);
-                    ESP_LOGI(TAG, "NF primit: %u B", (unsigned)(s_rx_len - 10));
+                if (!strstr(s_rx_buf, "\"tok\":\"" BLE_TOKEN "\"")) {
+                    ESP_LOGW(TAG, "BLE: linie fara token (%u B) ignorata", (unsigned)s_rx_len);
+                    s_rx_len = 0;
+                } else {
+                const char *nf = strstr(s_rx_buf, "\"nfull\":");
+                if (nf) {
+                    const char *p = nf + 8;
+                    size_t plen = (size_t)((s_rx_buf + s_rx_len - 1) - p);
+                    if (s_rx_buf[s_rx_len - 1] == '}' && plen > 0 && plen < 6000)
+                        store_nfull(p, plen);
+                    ESP_LOGI(TAG, "NF primit: %u B", (unsigned)plen);
                     s_rx_len = 0;
                 } else {
                 const char *wp = strstr(s_rx_buf, "\"wifi\":");
@@ -170,6 +179,7 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                 ESP_LOGD(TAG, "RX %u bytes", (unsigned)s_rx_len);
                 s_rx_len = 0;
                 }
+                }
             }
         } else if (s_rx_len < sizeof(s_rx_buf) - 1) {
             s_rx_buf[s_rx_len++] = c;
@@ -183,10 +193,9 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle,
                       struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
-        // doar centralul imperecheat (legatura criptata + autentificata cu PIN) poate scrie
+        // doar centralul imperecheat (legatura criptata) poate scrie
         struct ble_gap_conn_desc sec;
-        if (ble_gap_conn_find(conn_handle, &sec) != 0 ||
-            !sec.sec_state.encrypted || !sec.sec_state.authenticated)
+        if (ble_gap_conn_find(conn_handle, &sec) != 0 || !sec.sec_state.encrypted)
             return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
         uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
         uint8_t chunk[512];
@@ -213,16 +222,14 @@ static const struct ble_gatt_svc_def s_gatt_svcs[] = {
             {
                 .uuid = &s_rx_uuid.u,
                 .access_cb = chr_access,
-                // scrierea datelor cere legatura criptata si autentificata (PIN)
-                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP |
-                         BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN,
+                // scrierea datelor cere legatura criptata (Just Works) + tokenul trimis de APK
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC,
             },
             {
                 .uuid = &s_tx_uuid.u,
                 .access_cb = chr_access,
                 .val_handle = &s_tx_val_handle,
-                .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_READ |
-                         BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN,
+                .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC,
             },
             { 0 },
         },
@@ -292,16 +299,6 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "mtu %d", event->mtu.value);
         return 0;
-    case BLE_GAP_EVENT_PASSKEY_ACTION: {
-        ESP_LOGI(TAG, "passkey action=%d", event->passkey.params.action);
-        struct ble_sm_io pkey = {0};
-        if (event->passkey.params.action == BLE_SM_IOACT_DISP) {
-            pkey.action = event->passkey.params.action;
-            pkey.passkey = BLE_SRV_PIN;
-            ble_sm_inject_io(event->passkey.conn_handle, &pkey);
-        }
-        return 0;
-    }
     case BLE_GAP_EVENT_ENC_CHANGE:
         ESP_LOGI(TAG, "enc change status=%d", event->enc_change.status);
         return 0;
@@ -359,10 +356,11 @@ void ble_srv_init(void)
     }
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.sync_cb = on_sync;
-    // securitate: LE Secure Connections + bonding cu PIN static, chei pastrate in NVS
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
+    // securitate: LE Secure Connections Just Works + bonding (1 pereche), chei in NVS;
+    // autentificarea aplicatiei se face cu tokenul din APK trimis in fiecare linie BLE
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
     ble_hs_cfg.sm_bonding = 1;
-    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_mitm = 0;
     ble_hs_cfg.sm_sc = 1;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
@@ -382,12 +380,10 @@ void ble_srv_init(void)
     }
     ble_store_config_init();
     nimble_port_freertos_init(host_task);
-    ESP_LOGI(TAG, "BLE init OK (securizat, PIN %d)", BLE_SRV_PIN);
+    ESP_LOGI(TAG, "BLE init OK (securizat, 1 pereche)");
 }
 
-int ble_srv_pin(void) { return BLE_SRV_PIN; }
-
-// sterge toate perechile BLE (buton in portalul ESP): telefonul trebuie reimperechat cu PIN
+// sterge perechea BLE (buton in portalul ESP): telefonul se reimperechiaza automat
 void ble_srv_reset_bonds(void)
 {
     ble_store_clear();
@@ -395,7 +391,7 @@ void ble_srv_reset_bonds(void)
     if (ch != BLE_HS_CONN_HANDLE_NONE) {
         ble_gap_terminate(ch, BLE_ERR_REM_USER_CONN_TERM);
     }
-    ESP_LOGI(TAG, "perechi BLE sterse (PIN %d)", BLE_SRV_PIN);
+    ESP_LOGI(TAG, "pereche BLE stearsa");
 }
 
 bool ble_srv_connected(void)

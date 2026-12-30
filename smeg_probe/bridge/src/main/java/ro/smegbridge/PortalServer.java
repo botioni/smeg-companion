@@ -642,7 +642,7 @@ final class PortalServer {
     /** Notificarile complete necomprimate pentru ESP: {"nfull":<payload>} (<= ~3.8KB, fara buffer mare pe ESP) */
     static String notifFullLine() {
         try {
-            return "{\"nfull\":" + NotifService.fullPayloadJson() + "}";
+            return "{\"tok\":\"" + EspBle.TOKEN + "\",\"nfull\":" + NotifService.fullPayloadJson() + "}";
         } catch (Exception e) {
             return null;
         }
@@ -650,7 +650,7 @@ final class PortalServer {
 
     /** Payload compact trimis prin BLE la ESP (cache pentru pagina din unitate). */
     static String bleJson() {
-        StringBuilder b = new StringBuilder("{");
+        StringBuilder b = new StringBuilder("{\"tok\":\"" + EspBle.TOKEN + "\",");
         try {
             org.json.JSONObject st = new org.json.JSONObject(statusJson());
             b.append("\"battery\":").append(st.optInt("battery", -1))

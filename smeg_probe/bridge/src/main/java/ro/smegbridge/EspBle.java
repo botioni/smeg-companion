@@ -33,7 +33,9 @@ final class EspBle {
     static final UUID RX  = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
     static final UUID TX  = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
     static final String NAME = "SMEG-BRIDGE";
-    static final int PIN = 424242;   // PIN de imperechere BLE (afisat in portalul ESP)
+    // cheia trimisa de APK in fiecare linie BLE (ESP-ul ignora liniile fara ea); trebuie sa fie
+    // identica cu BLE_TOKEN din esp_modem/main/ble_srv.c
+    static final String TOKEN = "smeg-ble-7c1d9a42e6b8";
 
     private static final int ST_OFF = 0, ST_SCAN = 1, ST_CONN = 2, ST_ERR = 3, ST_PERM = 4;
     private static final Handler H = new Handler(Looper.getMainLooper());

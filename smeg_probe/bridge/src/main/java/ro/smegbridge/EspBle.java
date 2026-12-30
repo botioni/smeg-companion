@@ -343,7 +343,7 @@ final class EspBle {
                         if (d != null) {
                             boolean okd;
                             if (Build.VERSION.SDK_INT >= 33) {
-                                okd = g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                                okd = g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == 0;
                             } else {
                                 d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
                                 okd = g.writeDescriptor(d);

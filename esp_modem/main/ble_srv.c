@@ -58,6 +58,9 @@ static char s_latest[RX_BUF_MAX];
 static size_t s_latest_len;
 static size_t s_nf_len;
 static volatile uint32_t s_nf_ver;
+static int s_last_src_seq = -1;
+static int s_last_asrc_seq = -1;
+static int s_last_scr_seq = -1;
 static volatile uint32_t s_count;
 static volatile int64_t s_last_us;
 static volatile bool s_has_data;
@@ -149,6 +152,33 @@ static void ble_srv_feed(const uint8_t *data, size_t len)
                             smeg_display_set_off(want_off);
                             ESP_LOGI(TAG, "Display %s", want_off ? "OPRIT" : "PORNIT");
                         }
+                    }
+                }
+                const char *ss = strstr(s_rx_buf, "\"src\":");
+                if (ss) {
+                    int v = atoi(ss + 6);
+                    if (v != s_last_src_seq) {
+                        s_last_src_seq = v;
+                        ESP_LOGI(TAG, "comanda src=%d", v);
+                        eem_source_bt_request(0);
+                    }
+                }
+                const char *ass = strstr(s_rx_buf, "\"asrc\":");
+                if (ass) {
+                    int v = atoi(ass + 7);
+                    if (v != s_last_asrc_seq) {
+                        s_last_asrc_seq = v;
+                        ESP_LOGI(TAG, "comanda asrc=%d", v);
+                        eem_source_bt_request(1);
+                    }
+                }
+                const char *scs = strstr(s_rx_buf, "\"scr\":");
+                if (scs) {
+                    int v = atoi(scs + 6);
+                    if (v != s_last_scr_seq) {
+                        s_last_scr_seq = v;
+                        ESP_LOGI(TAG, "comanda scr=%d", v);
+                        eem_screen_test_request();
                     }
                 }
                 const char *as = strstr(s_rx_buf, "\"autoscr\":");

@@ -648,33 +648,13 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     private void switchScreenInternet() {
-        toast("Comut ecranul unitatii pe Internet (psakey)...");
-        new Thread(() -> {
-            String out;
-            try { out = PageDeploy.switchScreenInternet(this); }
-            catch (Exception e) { out = "Eroare: " + e; }
-            final String msg = out;
-            ui.post(() -> new AlertDialog.Builder(this)
-                    .setTitle("Ecran unitate - Internet (psakey)")
-                    .setMessage(msg)
-                    .setPositiveButton("OK", null)
-                    .show());
-        }, "screen-inet").start();
+        PortalServer.sendScreenInternet();
+        toast("Comut ecranul pe Internet (prin ESP/BLE)...");
     }
 
     private void switchSourceBt() {
-        toast("Comut sursa audio pe Bluetooth...");
-        new Thread(() -> {
-            String out;
-            try { out = PageDeploy.switchSourceBt(this); }
-            catch (Exception e) { out = "Eroare: " + e; }
-            final String msg = out;
-            ui.post(() -> new AlertDialog.Builder(this)
-                    .setTitle("Sursa audio - Bluetooth")
-                    .setMessage(msg)
-                    .setPositiveButton("OK", null)
-                    .show());
-        }, "src-bt").start();
+        PortalServer.sendSourceBt();
+        toast("Comut sursa pe Bluetooth (prin ESP/BLE)...");
     }
 
     // ---------------- Modem ESP prin AP (SMEG-MODEM / 192.168.4.1) ----------------

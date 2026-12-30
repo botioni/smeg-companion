@@ -48,6 +48,8 @@ static volatile int s_scr_state = 0;
 static volatile uint32_t s_scr_tries = 0;
 static volatile uint32_t s_scr_kim = 0;
 static volatile int s_scr_force = 0;
+static volatile int s_src_force = 0;
+static volatile int s_src_auto = 0;
 
 int eem_usb_test_mode(void) { return s_usb_test; }
 
@@ -91,6 +93,9 @@ int eem_screen_state(void) { return s_scr_state; }
 unsigned eem_screen_tries(void) { return (unsigned)s_scr_tries; }
 unsigned eem_screen_kim(void) { return (unsigned)s_scr_kim; }
 void eem_screen_test_request(void) { s_scr_force = 1; }
+void eem_source_bt_request(int check_last) {
+    if (check_last) s_src_auto = 1; else s_src_force = 1;
+}
 
 void eem_set_auto_screen(int on)
 {
@@ -1342,14 +1347,101 @@ static bool unit_telnet_cmd(const char *cmd, char *out, size_t outsz, int read_m
     return o > 0;
 }
 
+static bool src_pending(void) { return s_src_force || s_src_auto; }
+
 static bool scr_delay(int ms)
 {
     int steps = ms / 100;
     for (int i = 0; i < steps; i++) {
-        if (s_scr_force) return false;
+        if (s_scr_force || src_pending()) return false;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     return true;
+}
+
+static int parse_last_source(const char *out)
+{
+    if (!out) return -1;
+    const char *p = strstr(out, "supervisor.Last_Source");
+    if (!p) return -1;
+    const char *c = strchr(p, ':');
+    if (!c) return -1;
+    return (int)strtol(c + 1, NULL, 10);
+}
+
+static uint32_t parse_mem_word(const char *out, const char *prefix, int idx);
+
+static void source_bt_run(bool check_last)
+{
+    ESP_LOGI(TAG, "sursa BT: cerere %s", check_last ? "auto (verifica Last_Source)" : "manuala");
+    char resp[384];
+    if (check_last) {
+        int last = -1;
+        for (int t = 0; t < 8; t++) {
+            if (!eem_mounted()) { vTaskDelay(pdMS_TO_TICKS(700)); t--; continue; }
+            char cmd[192];
+            snprintf(cmd, sizeof cmd,
+                     "taskSpawn(\"tLS%u\",100,0,30000,0x01114ba4,\"up_common\",\"supervisor\",\"Last_Source\")",
+                     (unsigned)(esp_timer_get_time() % 100000));
+            if (unit_telnet_cmd(cmd, resp, sizeof resp, 3500)) {
+                last = parse_last_source(resp);
+                if (last >= 0) break;
+            }
+            ESP_LOGW(TAG, "sursa BT: Last_Source indisponibil (incercarea %d)", t + 1);
+            vTaskDelay(pdMS_TO_TICKS(1500));
+        }
+        if (last < 0) { ESP_LOGW(TAG, "sursa BT: nu pot citi Last_Source, abandonez"); return; }
+        ESP_LOGI(TAG, "sursa BT: Last_Source=%d", last);
+        if (last != 8) { ESP_LOGI(TAG, "sursa BT: ultima sursa nu e Bluetooth (%d), nu comut", last); return; }
+    }
+    uint32_t inst = 0;
+    for (int t = 0; t < 8 && !inst; t++) {
+        if (!eem_mounted()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        if (unit_telnet_cmd("d 0x03669500,4,4", resp, sizeof resp, 2000)) {
+            inst = parse_mem_word(resp, "0x03669500:", 2);
+            if ((inst >> 24) != 0x03) inst = 0;
+        }
+        if (!inst) {
+            ESP_LOGW(TAG, "sursa BT: C_MGR_SRC invalid (incercarea %d)", t + 1);
+            vTaskDelay(pdMS_TO_TICKS(1200));
+        }
+    }
+    if (!inst) { ESP_LOGW(TAG, "sursa BT: nu am instanta C_MGR_SRC, abandonez"); return; }
+    char cmd[176];
+    snprintf(cmd, sizeof cmd,
+             "taskSpawn(\"tSBT%u\",100,0,30000,0x01693e98,0x%08x,0x1e600)",
+             (unsigned)(esp_timer_get_time() % 100000), (unsigned)inst);
+    ESP_LOGI(TAG, "sursa BT: trimit ActivateSourceID (inst=0x%08x)", (unsigned)inst);
+    unit_telnet_cmd(cmd, resp, sizeof resp, 1500);
+    uint32_t pos = 0;
+    for (int k = 0; k < 4; k++) {
+        vTaskDelay(pdMS_TO_TICKS(600));
+        uint32_t addr = inst + 0xb4;
+        uint32_t base = addr & ~0xFU;
+        int idx = (int)((addr - base) / 4);
+        char dcmd[48], prefix[32];
+        snprintf(dcmd, sizeof dcmd, "d 0x%08x,4,4", (unsigned)base);
+        snprintf(prefix, sizeof prefix, "0x%08x:", (unsigned)base);
+        if (unit_telnet_cmd(dcmd, resp, sizeof resp, 1600))
+            pos = parse_mem_word(resp, prefix, idx);
+        if (pos == 8) break;
+    }
+    if (pos != 8) {
+        snprintf(cmd, sizeof cmd,
+                 "taskSpawn(\"tSF%u\",100,0,30000,0x01693d10,0x%08x,8,1,1)",
+                 (unsigned)(esp_timer_get_time() % 100000), (unsigned)inst);
+        ESP_LOGW(TAG, "sursa BT: fallback ForceSchedulerPosition");
+        unit_telnet_cmd(cmd, resp, sizeof resp, 1500);
+        vTaskDelay(pdMS_TO_TICKS(700));
+        uint32_t addr = inst + 0xb4, base = addr & ~0xFU;
+        int idx = (int)((addr - base) / 4);
+        char dcmd[48], prefix[32];
+        snprintf(dcmd, sizeof dcmd, "d 0x%08x,4,4", (unsigned)base);
+        snprintf(prefix, sizeof prefix, "0x%08x:", (unsigned)base);
+        if (unit_telnet_cmd(dcmd, resp, sizeof resp, 1600))
+            pos = parse_mem_word(resp, prefix, idx);
+    }
+    ESP_LOGI(TAG, "sursa BT: SchedulPos=%u %s", (unsigned)pos, pos == 8 ? "Bluetooth OK" : "NU e 8");
 }
 
 static uint32_t parse_mem_word(const char *out, const char *prefix, int idx)
@@ -1372,6 +1464,17 @@ static void screen_auto_task(void *arg)
     bool done = false;
     int wait_cycles = 0;
     while (1) {
+        if (s_src_force || s_src_auto) {
+            bool chk = s_src_auto ? true : false;
+            s_src_force = 0; s_src_auto = 0;
+            if (!eem_mounted()) {
+                if (chk) s_src_auto = 1; else s_src_force = 1;
+                vTaskDelay(pdMS_TO_TICKS(400));
+                continue;
+            }
+            source_bt_run(chk);
+            continue;
+        }
         bool force = false;
         if (s_scr_force) {
             if (!eem_mounted()) { vTaskDelay(pdMS_TO_TICKS(300)); continue; }
@@ -1404,7 +1507,7 @@ static void screen_auto_task(void *arg)
             char resp[288];
             uint32_t kim = 0;
             for (int t = 0; t < 5 && !kim; t++) {
-                if (s_scr_force) { restart = true; break; }
+                if (s_scr_force || src_pending()) { restart = true; break; }
                 if (!unit_telnet_cmd("d 0x03668fc0,4,4", resp, sizeof resp, 2200)) {
                     s_scr_state = 2;
                     ESP_LOGW(TAG, "ecran auto: telnet unit esuat (incercarea %d)", t + 1);
@@ -1434,7 +1537,7 @@ static void screen_auto_task(void *arg)
             unit_telnet_cmd(cmd, resp, sizeof resp, 1600);
             int64_t wait_end = esp_timer_get_time() + 25000LL * 1000;
             while (esp_timer_get_time() < wait_end && (s_auto_screen || force)) {
-                if (s_scr_force) { restart = true; break; }
+                if (s_scr_force || src_pending()) { restart = true; break; }
                 if (s_http != before_http) { ok = true; break; }
                 vTaskDelay(pdMS_TO_TICKS(500));
             }

@@ -15,6 +15,7 @@ int eem_screen_state(void);
 unsigned eem_screen_tries(void);
 unsigned eem_screen_kim(void);
 void eem_screen_test_request(void);
+void eem_source_bt_request(int check_last);
 void eem_diag_get(int *opened, unsigned *cmds, int *sd_ok, int *sd_err);
 void eem_stats(uint32_t *rx, uint32_t *tx, uint32_t *echo, uint32_t *http);
 int  eem_usb_test_mode(void);

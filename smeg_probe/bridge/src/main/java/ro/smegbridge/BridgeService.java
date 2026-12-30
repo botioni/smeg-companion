@@ -62,35 +62,16 @@ public class BridgeService extends Service {
         return START_STICKY;
     }
 
-    /** Dupa conectarea Bluetooth: asteapta pornirea unitatii, apoi sursa BT + ecranul Internet (psakey). */
+    /** Dupa conectarea Bluetooth: asteapta pornirea unitatii, apoi cere ESP-ului auto sursa BT (prin BLE). */
     private synchronized void startAutoTasks() {
         if (autoSrcThread != null && autoSrcThread.isAlive()) return;
         autoSrcThread = new Thread(() -> {
-            final long connAt = System.currentTimeMillis();
-            android.util.Log.i("SmegBridge", "auto: astept pornirea unitatii...");
             try { Thread.sleep(10000); } catch (InterruptedException ignored) { return; }
-            if (Bt.prefs(this).getBoolean("auto_bt_source", true)) {
-                for (int i = 0; i < 10; i++) {
-                    if (!Bt.prefs(this).getBoolean("auto_bt_source", true)) break;
-                    try {
-                        int last = PageDeploy.readLastSource(getApplicationContext());
-                        android.util.Log.i("SmegBridge", "auto-src: Last_Source=" + last);
-                        if (last < 0) {
-                            // unitatea inca nu raspunde; mai asteptam
-                        } else if (last != 8) {
-                            android.util.Log.i("SmegBridge", "auto-src: sar peste (ultima sursa " + last + " nu e Bluetooth)");
-                            break;
-                        } else {
-                            String r = PageDeploy.switchSourceBt(getApplicationContext());
-                            android.util.Log.i("SmegBridge", "auto-src incercare " + (i + 1) + ": "
-                                    + r.replace('\n', ' '));
-                            if (r.contains("Bluetooth OK")) break;
-                        }
-                    } catch (Exception e) {
-                        android.util.Log.w("SmegBridge", "auto-src: " + e);
-                    }
-                    try { Thread.sleep(5000); } catch (InterruptedException ignored) { return; }
-                }
+            for (int i = 0; i < 4; i++) {
+                if (!Bt.prefs(this).getBoolean("auto_bt_source", true)) return;
+                PortalServer.sendAutoSourceBt();
+                android.util.Log.i("SmegBridge", "auto-src: cerere BLE asrc trimisa catre ESP (" + (i + 1) + "/4)");
+                try { Thread.sleep(10000); } catch (InterruptedException ignored) { return; }
             }
         }, "auto-tasks");
         autoSrcThread.start();

@@ -43,6 +43,12 @@ final class PortalServer {
     private static volatile long DISP_CMD_UNTIL = 0;
     private static volatile int AUTOSCR_CMD = -1;
     private static volatile long AUTOSCR_CMD_UNTIL = 0;
+    private static volatile int SRC_SEQ = (int) ((System.currentTimeMillis() / 1000L) & 0x3fffffff);
+    private static volatile long SRC_SEQ_UNTIL = 0;
+    private static volatile int ASRC_SEQ = (int) ((System.currentTimeMillis() / 1000L) & 0x3fffffff);
+    private static volatile long ASRC_SEQ_UNTIL = 0;
+    private static volatile int SCR_SEQ = (int) ((System.currentTimeMillis() / 1000L) & 0x3fffffff);
+    private static volatile long SCR_SEQ_UNTIL = 0;
 
     /** Comanda WiFi one-shot catre ESP (prin BLE, urmatoarele ~10s); starea reala e pastrata de ESP in NVS. */
     static void sendWifiCmd(int on) {
@@ -66,6 +72,27 @@ final class PortalServer {
     static void sendAutoScreen(boolean on) {
         AUTOSCR_CMD = on ? 1 : 0;
         AUTOSCR_CMD_UNTIL = System.currentTimeMillis() + 15000;
+    }
+
+    /** Comuta sursa audio pe Bluetooth - executat de ESP prin telnet EEM (nu necesita PAN/WiFi). */
+    static void sendSourceBt() {
+        SRC_SEQ++;
+        if (SRC_SEQ <= 0) SRC_SEQ = 1;
+        SRC_SEQ_UNTIL = System.currentTimeMillis() + 20000;
+    }
+
+    /** Auto sursa BT: ESP citeste Last_Source si comuta doar daca e 8 (Bluetooth). */
+    static void sendAutoSourceBt() {
+        ASRC_SEQ++;
+        if (ASRC_SEQ <= 0) ASRC_SEQ = 1;
+        ASRC_SEQ_UNTIL = System.currentTimeMillis() + 30000;
+    }
+
+    /** Comuta ecranul unitatii pe Internet/psakey - executat de ESP (tasta F prin KIM). */
+    static void sendScreenInternet() {
+        SCR_SEQ++;
+        if (SCR_SEQ <= 0) SCR_SEQ = 1;
+        SCR_SEQ_UNTIL = System.currentTimeMillis() + 20000;
     }
 
     private PortalServer() { }
@@ -678,6 +705,18 @@ final class PortalServer {
         if (AUTOSCR_CMD >= 0) {
             if (nowMs < AUTOSCR_CMD_UNTIL) b.append(",\"autoscr\":").append(AUTOSCR_CMD);
             else AUTOSCR_CMD = -1;
+        }
+        if (SRC_SEQ_UNTIL > 0) {
+            if (nowMs < SRC_SEQ_UNTIL) b.append(",\"src\":").append(SRC_SEQ);
+            else SRC_SEQ_UNTIL = 0;
+        }
+        if (ASRC_SEQ_UNTIL > 0) {
+            if (nowMs < ASRC_SEQ_UNTIL) b.append(",\"asrc\":").append(ASRC_SEQ);
+            else ASRC_SEQ_UNTIL = 0;
+        }
+        if (SCR_SEQ_UNTIL > 0) {
+            if (nowMs < SCR_SEQ_UNTIL) b.append(",\"scr\":").append(SCR_SEQ);
+            else SCR_SEQ_UNTIL = 0;
         }
         b.append(",\"ts\":").append(nowMs).append("}");
         return b.toString();

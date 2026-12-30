@@ -1211,29 +1211,33 @@ static char *nfull_find_item(char *full, int id)
     char *p = strstr(full, "\"items\":[");
     if (!p) return NULL;
     p += 9;
-    char pat[24];
-    int pl = snprintf(pat, sizeof pat, "{\"id\":%d,", id);
-    if (pl <= 0) return NULL;
     while (*p) {
         while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r') p++;
         if (*p != '{') break;
         char *start = p;
-        int depth = 0; bool str = false;
+        int depth = 0; bool str = false; int obj_id = -1;
         for (; *p; p++) {
             char c = *p;
             if (str) {
                 if (c == '\\' && p[1]) { p++; continue; }
                 if (c == '"') str = false;
             } else {
-                if (c == '"') str = true;
-                else if (c == '{') depth++;
+                if (c == '"') {
+                    if (depth == 1 && strncmp(p, "\"id\"", 4) == 0) {
+                        const char *q = p + 4;
+                        while (*q == ' ' || *q == '\t') q++;
+                        if (*q == ':') {
+                            q++;
+                            while (*q == ' ' || *q == '\t') q++;
+                            obj_id = (int)strtol(q, NULL, 10);
+                        }
+                    }
+                    str = true;
+                } else if (c == '{') depth++;
                 else if (c == '}') { depth--; if (depth == 0) { p++; break; } }
             }
         }
-        if ((size_t)(p - start) >= (size_t)pl && strncmp(start, pat, (size_t)pl) == 0) {
-            *p = 0;
-            return start;
-        }
+        if (obj_id == id) { *p = 0; return start; }
         if (*p == 0) break;
     }
     return NULL;

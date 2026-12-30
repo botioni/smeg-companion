@@ -16,6 +16,9 @@
 #include "host/util/util.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+#include "host/ble_sm.h"
+#include "host/ble_store.h"
+#include "store/config/ble_store_config.h"
 #include "ble_srv.h"
 #include "wifi_cfg.h"
 #include "eem.h"
@@ -180,6 +183,11 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle,
                       struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        // doar centralul imperecheat (legatura criptata + autentificata cu PIN) poate scrie
+        struct ble_gap_conn_desc sec;
+        if (ble_gap_conn_find(conn_handle, &sec) != 0 ||
+            !sec.sec_state.encrypted || !sec.sec_state.authenticated)
+            return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
         uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
         uint8_t chunk[512];
         if (len > sizeof chunk) len = sizeof chunk;
@@ -205,13 +213,16 @@ static const struct ble_gatt_svc_def s_gatt_svcs[] = {
             {
                 .uuid = &s_rx_uuid.u,
                 .access_cb = chr_access,
-                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+                // scrierea datelor cere legatura criptata si autentificata (PIN)
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP |
+                         BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN,
             },
             {
                 .uuid = &s_tx_uuid.u,
                 .access_cb = chr_access,
                 .val_handle = &s_tx_val_handle,
-                .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_READ,
+                .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_READ |
+                         BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN,
             },
             { 0 },
         },
@@ -281,6 +292,28 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "mtu %d", event->mtu.value);
         return 0;
+    case BLE_GAP_EVENT_PASSKEY_ACTION: {
+        ESP_LOGI(TAG, "passkey action=%d", event->passkey.params.action);
+        struct ble_sm_io pkey = {0};
+        if (event->passkey.params.action == BLE_SM_IOACT_DISP) {
+            pkey.action = event->passkey.params.action;
+            pkey.passkey = BLE_SRV_PIN;
+            ble_sm_inject_io(event->passkey.conn_handle, &pkey);
+        }
+        return 0;
+    }
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        ESP_LOGI(TAG, "enc change status=%d", event->enc_change.status);
+        return 0;
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {
+        // telefonul si-a uitat perechea (sau reinstall): stergem cheia veche si reimperechem
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0) {
+            ble_store_util_delete_peer(&desc.peer_id_addr);
+            ESP_LOGI(TAG, "repeat pairing: cheie veche stearsa");
+        }
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+    }
     default:
         return 0;
     }
@@ -326,6 +359,14 @@ void ble_srv_init(void)
     }
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.sync_cb = on_sync;
+    // securitate: LE Secure Connections + bonding cu PIN static, chei pastrate in NVS
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     ble_svc_gap_init();
     ble_svc_gatt_init();
     ble_svc_gap_device_name_set(DEVICE_NAME);
@@ -339,8 +380,22 @@ void ble_srv_init(void)
         ESP_LOGE(TAG, "add_svcs %d", rc);
         return;
     }
+    ble_store_config_init();
     nimble_port_freertos_init(host_task);
-    ESP_LOGI(TAG, "BLE init OK");
+    ESP_LOGI(TAG, "BLE init OK (securizat, PIN %d)", BLE_SRV_PIN);
+}
+
+int ble_srv_pin(void) { return BLE_SRV_PIN; }
+
+// sterge toate perechile BLE (buton in portalul ESP): telefonul trebuie reimperechat cu PIN
+void ble_srv_reset_bonds(void)
+{
+    ble_store_clear();
+    uint16_t ch = s_conn_handle;
+    if (ch != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(ch, BLE_ERR_REM_USER_CONN_TERM);
+    }
+    ESP_LOGI(TAG, "perechi BLE sterse (PIN %d)", BLE_SRV_PIN);
 }
 
 bool ble_srv_connected(void)

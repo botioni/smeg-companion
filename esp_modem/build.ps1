@@ -5,7 +5,8 @@ Set-Location $PSScriptRoot
 # SD/FATFS sa incapa in heap), il regeneram.
 if (Test-Path sdkconfig) {
     $sc = Get-Content sdkconfig -Raw -ErrorAction SilentlyContinue
-    if (($sc -notmatch 'CONFIG_FATFS_SECTOR_512=y') -or ($sc -notmatch 'CONFIG_WL_SECTOR_SIZE_512=y')) {
+    if (($sc -notmatch 'CONFIG_FATFS_SECTOR_512=y') -or ($sc -notmatch 'CONFIG_WL_SECTOR_SIZE_512=y') -or
+        ($sc -notmatch 'CONFIG_BT_NIMBLE_SECURITY_ENABLE=y') -or ($sc -notmatch 'CONFIG_BT_NIMBLE_NVS_PERSIST=y')) {
         Remove-Item sdkconfig, sdkconfig.old -ErrorAction SilentlyContinue
     }
 }

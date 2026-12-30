@@ -768,7 +768,8 @@ public class MainActivity extends Activity {
                 ? "\nVPN activ (Tailscale): Bridge foloseste HTTP direct; reteaua " + espSsid()
                   + " e sugerata automat pentru conectare.\n" : "";
         espStatus = label("Apasa \"Conecteaza si citeste starea\" pentru a vorbi cu ESP-ul.\n"
-                + "Retea dongle: " + espSsid() + "  |  parola: " + espPass() + wifiLine + vpnWarn, 12, TEXT, false);
+                + "Retea dongle: " + espSsid() + "  |  parola: " + espPass() + wifiLine + vpnWarn
+                + "\nBLE PIN: " + EspBle.PIN + " (la prima imperechere telefonul il cere)", 12, TEXT, false);
         espStatus.setTypeface(Typeface.MONOSPACE);
         espStatus.setLineSpacing(0, 1.25f);
         espStatus.setBackground(bg(0xFF112A40, 10));
@@ -800,6 +801,7 @@ public class MainActivity extends Activity {
                             + "   USB: " + (o.optInt("usb") == 1 ? "CDC" : "wait")
                             + "\nBLE          : " + (o.optInt("ble") == 1 ? "conectat" : "neconectat")
                             + "  (pachete: " + o.optInt("ble_count") + ")"
+                            + "\nBLE PIN      : " + o.optInt("blepin", EspBle.PIN) + "  (imperechere telefon)"
                             + "\nDISPLAY      : " + o.optInt("timeout") + " s"
                             + "\nOTA          : " + o.optString("ota");
                     espSay(st);

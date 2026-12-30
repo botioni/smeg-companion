@@ -33,6 +33,7 @@ final class EspBle {
     static final UUID RX  = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
     static final UUID TX  = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
     static final String NAME = "SMEG-BRIDGE";
+    static final int PIN = 424242;   // PIN de imperechere BLE (afisat in portalul ESP)
 
     private static final int ST_OFF = 0, ST_SCAN = 1, ST_CONN = 2, ST_ERR = 3, ST_PERM = 4;
     private static final Handler H = new Handler(Looper.getMainLooper());
@@ -217,7 +218,7 @@ final class EspBle {
         @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 state = ST_SCAN;
-                try { g.discoverServices(); } catch (Exception e) { closeGatt(g); }
+                startSecurity(g);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 closeGatt(g);
             }
@@ -240,11 +241,52 @@ final class EspBle {
             if (status == BluetoothGatt.GATT_SUCCESS && mtu > 22) sMtu = mtu;
         }
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
+            if (status == 5 || status == 15) {   // INSUFFICIENT_AUTHENTICATION / ENCRYPTION
+                // cheia din telefon nu mai corespunde (ESP a sters perechile): stergem bond-ul si reimperechem
+                try { BluetoothDevice d = g.getDevice(); if (d != null) d.removeBond(); } catch (Exception ignored) { }
+                writeOk = false;
+                CountDownLatch l0 = writeLatch;
+                if (l0 != null) l0.countDown();
+                closeGatt(g);
+                return;
+            }
             writeOk = (status == BluetoothGatt.GATT_SUCCESS);
             CountDownLatch l = writeLatch;
             if (l != null) l.countDown();
         }
     };
+
+    /** BLE e securizat (scrierea cere legatura criptata): ne asiguram ca telefonul e imperecheat cu ESP-ul. */
+    private static void startSecurity(BluetoothGatt g) {
+        BluetoothDevice dev;
+        int bs;
+        try { dev = g.getDevice(); bs = dev == null ? BluetoothDevice.BOND_NONE : dev.getBondState(); }
+        catch (Exception e) { closeGatt(g); return; }
+        if (dev == null) { closeGatt(g); return; }
+        if (bs == BluetoothDevice.BOND_BONDED) {
+            try { g.discoverServices(); } catch (Exception e) { closeGatt(g); }
+            return;
+        }
+        if (bs == BluetoothDevice.BOND_NONE) {
+            try { dev.createBond(); } catch (Exception ignored) { }
+        }
+        waitBond(g, dev, 0);
+    }
+
+    private static void waitBond(BluetoothGatt g, BluetoothDevice dev, int tries) {
+        if (gatt != g) return;
+        int bs;
+        try { bs = dev.getBondState(); } catch (Exception e) { bs = BluetoothDevice.BOND_NONE; }
+        if (bs == BluetoothDevice.BOND_BONDED) {
+            try { g.discoverServices(); } catch (Exception e) { closeGatt(g); }
+            return;
+        }
+        if (tries >= 60) {   // 30 s: imperechere refuzata / expirata -> reincercam la urmatorul scan
+            closeGatt(g);
+            return;
+        }
+        H.postDelayed(() -> waitBond(g, dev, tries + 1), 500);
+    }
 
     private static void startSender() {
         if (sender != null && sender.isAlive()) return;

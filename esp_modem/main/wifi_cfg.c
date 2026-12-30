@@ -283,14 +283,14 @@ static void build_status_json(char *js, size_t jsz)
              "{\"fw\":%d,\"fw_str\":\"%s\",\"build\":\"%s %s\",\"ap\":\"%s\",\"ap_ip\":\"192.168.4.1\","
              "\"sta\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"gw\":\"%s\",\"bridge\":\"%s\","
              "\"rssi\":%d,\"ch\":%d,\"ppp\":%d,\"usb\":%d,\"timeout\":%d,"
-             "\"ble\":%d,\"ble_count\":%u,\"uptime_s\":%u,\"heap\":%u,\"minheap\":%u,\"logon\":%d,\"ota\":\"%s\","
+             "\"ble\":%d,\"ble_count\":%u,\"blepin\":%d,\"uptime_s\":%u,\"heap\":%u,\"minheap\":%u,\"logon\":%d,\"ota\":\"%s\","
              "\"rst\":\"%s\",\"last\":\"%s\",\"wifi_on\":%d,"
              "\"msc\":%d,\"mcmd\":%u,\"sd\":%d,\"sderr\":%d,"
              "\"doff\":%d,\"autoscr\":%d,\"scrstate\":%d,\"lcd\":[",
              SMEG_FW_VERSION, SMEG_FW_VERSION_STR, __DATE__, __TIME__, SMEG_AP_SSID,
              sta_ok ? "true" : "false", ssid_j, ip, gw, bridge,
              rssi, ch, ppp, usb, wifi_cfg_screen_timeout(), ble_srv_connected() ? 1 : 0,
-             (unsigned)ble_srv_count(), (unsigned)(esp_timer_get_time() / 1000000),
+             (unsigned)ble_srv_count(), ble_srv_pin(), (unsigned)(esp_timer_get_time() / 1000000),
              (unsigned)esp_get_free_heap_size(), (unsigned)esp_get_minimum_free_heap_size(),
              modlog_enabled() ? 1 : 0, ota_s,
              smeg_reset_str(), smeg_prev_crumb(), smeg_wifi_is_on(),
@@ -705,6 +705,19 @@ static esp_err_t http_display(httpd_req_t *req)
     return httpd_resp_sendstr(req, resp);
 }
 
+static esp_err_t http_ble_reset(httpd_req_t *req)
+{
+    smeg_crumb("h_blerst");
+    ESP_LOGI(TAG, "HTTP80 /api/ble_reset");
+    ble_srv_reset_bonds();
+    char js[64];
+    snprintf(js, sizeof js, "{\"ok\":true,\"pin\":%d}", ble_srv_pin());
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    hdr_cors(req);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, js);
+}
+
 static esp_err_t http_ota(httpd_req_t *req)
 {
     smeg_crumb("h_ota");
@@ -785,6 +798,7 @@ void wifi_cfg_start_http(void)
     httpd_uri_t u11 = { .uri = "/api/files", .method = HTTP_GET, .handler = http_files };
     httpd_uri_t u12 = { .uri = "/api/display", .method = HTTP_GET, .handler = http_display };
     httpd_uri_t u13 = { .uri = "/api/screen", .method = HTTP_GET, .handler = http_screen };
+    httpd_uri_t u14 = { .uri = "/api/ble_reset", .method = HTTP_GET, .handler = http_ble_reset };
     httpd_uri_t u9 = { .uri = "/*", .method = HTTP_GET, .handler = http_notfound };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
@@ -798,6 +812,7 @@ void wifi_cfg_start_http(void)
     httpd_register_uri_handler(s_srv, &u11);
     httpd_register_uri_handler(s_srv, &u12);
     httpd_register_uri_handler(s_srv, &u13);
+    httpd_register_uri_handler(s_srv, &u14);
     httpd_register_uri_handler(s_srv, &u9);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }

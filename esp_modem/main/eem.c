@@ -1346,7 +1346,24 @@ static bool unit_telnet_cmd(const char *cmd, char *out, size_t outsz, int read_m
     if (out && outsz) out[0] = 0;
     int fd = unit_tcp_connect(3000);
     if (fd < 0) return false;
-    // ca Bridge /api/raw: nu trimitem negociere telnet (serverul isi trimite singur optiunile)
+    // ca Bridge /api/raw: nu trimitem negociere telnet; asteptam promptul initial ca shell-ul sa fie gata
+    char pre[160];
+    size_t prelen = 0;
+    int64_t wait_prompt = esp_timer_get_time() + 900000;
+    while (esp_timer_get_time() < wait_prompt) {
+        fd_set rf; FD_ZERO(&rf); FD_SET(fd, &rf);
+        struct timeval tv = { .tv_sec = 0, .tv_usec = 100000 };
+        int sr = select(fd + 1, &rf, NULL, NULL, &tv);
+        if (sr > 0 && FD_ISSET(fd, &rf)) {
+            char b[96];
+            int r = recv(fd, b, sizeof b, 0);
+            if (r <= 0) break;
+            size_t cp = (size_t)r;
+            if (prelen + cp >= sizeof pre) cp = sizeof pre - 1 - prelen;
+            if (cp > 0) { memcpy(pre + prelen, b, cp); prelen += cp; pre[prelen] = 0; }
+            if (strstr(pre, "-> ")) break;
+        }
+    }
     char line[256];
     int ln = snprintf(line, sizeof line, "%s\r\n", cmd);
     if (ln > 0) send(fd, line, ln, 0);

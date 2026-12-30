@@ -1439,7 +1439,9 @@ static void source_bt_run(bool check_last)
         if (last < 0) { ESP_LOGW(TAG, "sursa BT: nu pot citi Last_Source, abandonez"); diagf("src last FAIL"); return; }
         ESP_LOGI(TAG, "sursa BT: Last_Source=%d", last);
         diagf("src last=%d", last);
-        if (last != 8) { ESP_LOGI(TAG, "sursa BT: ultima sursa nu e Bluetooth (%d), nu comut", last); diagf("src skip last=%d", last); return; }
+        // comuta daca unitatea a pornit pe Radio (1) sau era deja pe Bluetooth (8);
+        // pe alte surse (USB 9, JBX 5 etc.) nu interveni
+        if (last != 8 && last != 1) { ESP_LOGI(TAG, "sursa BT: ultima sursa nu e Radio/BT (%d), nu comut", last); diagf("src skip last=%d", last); return; }
     }
     uint32_t inst = 0;
     for (int t = 0; t < 8 && !inst; t++) {

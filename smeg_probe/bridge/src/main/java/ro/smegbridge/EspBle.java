@@ -332,33 +332,41 @@ final class EspBle {
                 rxChar = svc.getCharacteristic(RX);
                 if (rxChar == null) { addLog("rx lipsa"); closeGatt(g); return; }
                 txChar = svc.getCharacteristic(TX);
-                try { g.requestMtu(247); } catch (Exception ignored) { }
+                addLog("services ok");
+                // IMPORTANT: Android nu permite operatii GATT suprapuse. Inainte porneam sender-ul
+                // imediat dupa writeDescriptor/requestMtu -> primul writeCharacteristic dadea false
+                // ("tx fail mtu=23") si intram in bucla conectare/deconectare.
                 if (txChar != null) {
                     try {
                         g.setCharacteristicNotification(txChar, true);
                         BluetoothGattDescriptor d = txChar.getDescriptor(CCCD);
                         if (d != null) {
+                            boolean okd;
                             if (Build.VERSION.SDK_INT >= 33) {
-                                g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                                okd = g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
                             } else {
                                 d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                                g.writeDescriptor(d);
+                                okd = g.writeDescriptor(d);
                             }
-                            addLog("notify subscribe");
+                            if (okd) { addLog("notify subscribe"); return; }   // continuam in onDescriptorWrite
+                            addLog("notify start fail");
                         }
                     } catch (Exception e) { addLog("notify err " + e); }
                 } else addLog("tx lipsa");
-                addLog("services ok");
-                state = ST_CONN;
-                startSender();
+                afterReady(g);
             } catch (Exception e) {
                 addLog("discover ex " + e);
                 closeGatt(g);
             }
         }
+        @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor descriptor, int status) {
+            addLog("desc write st=" + status);
+            afterReady(g);
+        }
         @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
             if (status == BluetoothGatt.GATT_SUCCESS && mtu > 22) sMtu = mtu;
             addLog("mtu=" + mtu + " st=" + status);
+            beginSender(g);
         }
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic ch) {
             try { onNotifyValue(ch.getValue()); } catch (Exception ignored) { }
@@ -419,6 +427,21 @@ final class EspBle {
 
     private static void removeBond(BluetoothDevice d) {
         try { d.getClass().getMethod("removeBond").invoke(d); } catch (Exception ignored) { }
+    }
+
+    /** Dupa CCCD: cerem MTU si abia apoi pornim sender-ul (operatii GATT in secventa). */
+    private static void afterReady(BluetoothGatt g) {
+        if (gatt != g) return;
+        boolean req = false;
+        try { req = g.requestMtu(247); } catch (Exception ignored) { }
+        addLog("mtu req=" + req);
+        H.postDelayed(() -> { if (gatt == g && state != ST_CONN) beginSender(g); }, 800);
+    }
+
+    private static void beginSender(BluetoothGatt g) {
+        if (gatt != g || state == ST_CONN) return;
+        state = ST_CONN;
+        startSender();
     }
 
     /** BLE e securizat (scrierea cere legatura criptata): ne asiguram ca telefonul e imperecheat cu ESP-ul. */

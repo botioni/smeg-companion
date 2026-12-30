@@ -245,7 +245,7 @@ final class EspBle {
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
             if (status == 5 || status == 15) {   // INSUFFICIENT_AUTHENTICATION / ENCRYPTION
                 // cheia din telefon nu mai corespunde (ESP a sters perechile): stergem bond-ul si reimperechem
-                try { BluetoothDevice d = g.getDevice(); if (d != null) d.removeBond(); } catch (Exception ignored) { }
+                try { BluetoothDevice d = g.getDevice(); if (d != null) removeBond(d); } catch (Exception ignored) { }
                 writeOk = false;
                 CountDownLatch l0 = writeLatch;
                 if (l0 != null) l0.countDown();
@@ -257,6 +257,10 @@ final class EspBle {
             if (l != null) l.countDown();
         }
     };
+
+    private static void removeBond(BluetoothDevice d) {
+        try { d.getClass().getMethod("removeBond").invoke(d); } catch (Exception ignored) { }
+    }
 
     /** BLE e securizat (scrierea cere legatura criptata): ne asiguram ca telefonul e imperecheat cu ESP-ul. */
     private static void startSecurity(BluetoothGatt g) {

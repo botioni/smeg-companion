@@ -19,6 +19,7 @@
 #include "host/ble_sm.h"
 #include "host/ble_store.h"
 #include "store/config/ble_store_config.h"
+void ble_store_config_init(void);
 #include "ble_srv.h"
 #include "wifi_cfg.h"
 #include "eem.h"

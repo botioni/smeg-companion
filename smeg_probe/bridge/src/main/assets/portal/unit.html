@@ -326,7 +326,7 @@ function runCmds(a){
   }
 }
 var UPDONE=false;
-function checkUpdate(){
+function checkUpdate(){return; /* nu sari pe pagina HTTP: pe unitate pierde JavascriptBinding (GetCar/GetCurrentPosition) */
   if(UPDONE||location.protocol!=='file:')return;
   var x;try{x=mkXHR();}catch(e){return;}if(!x)return;
   try{

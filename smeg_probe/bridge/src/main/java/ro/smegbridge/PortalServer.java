@@ -18,7 +18,7 @@ final class PortalServer {
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
     static final int PAGE_BUILD = 23;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
-    static final int UNIT_BUILD = 27;
+    static final int UNIT_BUILD = 28;
     private static ServerSocket server;
     private static Thread thread;
     private static volatile boolean running;
@@ -433,7 +433,7 @@ final class PortalServer {
                 }
             }
             else if (path.equals("/api/pageinfo")) {
-                body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\",\"serve\":true}";
+                body = "{\"build\":" + UNIT_BUILD + ",\"url\":\"/unit.html\",\"serve\":false}";
             }
             else if (path.equals("/diag.html")) { body = asset("portal/diag.html"); type = "text/html; charset=utf-8"; }
             else if (path.equals("/dashboard.html") || path.equals("/unit.html")

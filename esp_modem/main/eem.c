@@ -1279,7 +1279,7 @@ static esp_err_t h_pageinfo(httpd_req_t *req)
     cJSON *o = cJSON_CreateObject();
     cJSON_AddNumberToObject(o, "build", UNIT_PAGE_BUILD);
     cJSON_AddStringToObject(o, "url", "/unit.html");
-    cJSON_AddBoolToObject(o, "serve", 1);
+    cJSON_AddBoolToObject(o, "serve", 0);
     return send_json(req, o);
 }
 

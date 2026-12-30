@@ -198,18 +198,18 @@ final class PageDeploy {
         StringBuilder log = new StringBuilder();
         try {
             ensureUnitIp(c);
-            String raw = runUnit(c, "d 0x03669500,4,4", 5000);
+            String raw = runUnit(c, "d 0x03677a10,1,4", 5000);
             int[] w = memWords(raw);
-            int inst = w.length > 2 ? w[2] : 0;
+            int inst = w.length > 0 ? w[0] : 0;
             log.append("Unitate: ").append(targetLabel(c)).append("\n");
             log.append("mem: ").append(shortOut(raw)).append("\n");
             log.append("C_MGR_SRC = 0x").append(String.format("%08x", inst)).append("\n");
-            if (inst == 0 || (inst >>> 24) != 0x03) {
+            if (inst == 0 || (inst >>> 28) != 0) {
                 log.append("Instanta C_MGR_SRC invalida (unitatea nu raspunde sau nu e pe Bluetooth)\n");
                 return log.toString().trim();
             }
             String task = "tSBT" + (System.currentTimeMillis() % 100000);
-            String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x01693e98,0x"
+            String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x01697958,0x"
                     + String.format("%08x", inst) + ",0x1e600)";
             log.append("cmd: ").append(cmd).append("\n");
             String r = runUnit(c, cmd, 5000);
@@ -225,7 +225,7 @@ final class PageDeploy {
             if (pos != 8) {
                 // fallback: ForceSchedulerPosition(inst, POS_BT=8, 1, 1)
                 String ftask = "tSF" + (System.currentTimeMillis() % 100000);
-                String fcmd = "taskSpawn(\"" + ftask + "\",100,0,30000,0x01693d10,0x"
+                String fcmd = "taskSpawn(\"" + ftask + "\",100,0,30000,0x016977d0,0x"
                         + String.format("%08x", inst) + ",8,1,1)";
                 log.append("fallback: ").append(fcmd).append("\n");
                 String fr = runUnit(c, fcmd, 5000);
@@ -262,14 +262,14 @@ final class PageDeploy {
         StringBuilder log = new StringBuilder();
         try {
             ensureUnitIp(c);
-            int kim = readWord(c, 0x03668fc8L, 4000);
+            int kim = readWord(c, 0x036774d0L, 4000);
             log.append("C_BCM_KIM = 0x").append(String.format("%08x", kim)).append("\n");
-            if (kim == 0 || (kim >>> 24) != 0x03) {
+            if (kim == 0 || (kim >>> 28) != 0) {
                 log.append("Instanta C_BCM_KIM invalida (unitatea nu raspunde sau nu e pe Bluetooth)\n");
                 return log.toString().trim();
             }
             String task = "tKF" + (System.currentTimeMillis() % 100000);
-            String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x014d6dc0,0x"
+            String cmd = "taskSpawn(\"" + task + "\",100,0,30000,0x014da78c,0x"
                     + String.format("%08x", kim) + ",0x64ca,0x46,0)";
             log.append("cmd: ").append(cmd).append("\n");
             String r = runUnit(c, cmd, 4000);

@@ -63,6 +63,21 @@ static void diagf(const char *fmt, ...)
     ble_srv_notify(b);
 }
 
+static void diag_raw(const char *tag, const char *s)
+{
+    char b[72];
+    size_t o = 0;
+    if (s) {
+        for (size_t i = 0; s[i] && o + 1 < sizeof b; i++) {
+            unsigned char c = (unsigned char)s[i];
+            if (c == '\r' || c == '\n') c = ' ';
+            b[o++] = (c >= 32 && c < 127) ? (char)c : '.';
+        }
+    }
+    b[o] = 0;
+    diagf("%s raw='%s'", tag, b);
+}
+
 int eem_usb_test_mode(void) { return s_usb_test; }
 
 void eem_set_usb_test_mode(int test)
@@ -1381,7 +1396,7 @@ static int parse_last_source(const char *out)
     return (int)strtol(c + 1, NULL, 10);
 }
 
-static uint32_t parse_mem_word(const char *out, const char *prefix, int idx);
+static uint32_t parse_mem_word_addr(const char *out, uint32_t addr, int idx);
 
 static void source_bt_run(bool check_last)
 {
@@ -1411,20 +1426,20 @@ static void source_bt_run(bool check_last)
     uint32_t inst = 0;
     for (int t = 0; t < 8 && !inst; t++) {
         if (!eem_mounted()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
-        if (unit_telnet_cmd("d 0x03669500,4,4", resp, sizeof resp, 2000)) {
-            inst = parse_mem_word(resp, "0x03669500:", 2);
-            if ((inst >> 24) != 0x03) inst = 0;
+        if (unit_telnet_cmd("d 0x03677a10,1,4", resp, sizeof resp, 2000)) {
+            inst = parse_mem_word_addr(resp, 0x03677a10u, 0);
+            if (inst < 0x03000000u || inst >= 0x0f000000u) inst = 0;
         }
         if (!inst) {
             ESP_LOGW(TAG, "sursa BT: C_MGR_SRC invalid (incercarea %d)", t + 1);
             vTaskDelay(pdMS_TO_TICKS(1200));
         }
     }
-    if (!inst) { ESP_LOGW(TAG, "sursa BT: nu am instanta C_MGR_SRC, abandonez"); diagf("src inst FAIL"); return; }
+    if (!inst) { ESP_LOGW(TAG, "sursa BT: nu am instanta C_MGR_SRC, abandonez"); diagf("src inst FAIL len=%u", (unsigned)strlen(resp)); diag_raw("src", resp); return; }
     diagf("src inst=0x%08x", (unsigned)inst);
     char cmd[176];
     snprintf(cmd, sizeof cmd,
-             "taskSpawn(\"tSBT%u\",100,0,30000,0x01693e98,0x%08x,0x1e600)",
+             "taskSpawn(\"tSBT%u\",100,0,30000,0x01697958,0x%08x,0x1e600)",
              (unsigned)(esp_timer_get_time() % 100000), (unsigned)inst);
     ESP_LOGI(TAG, "sursa BT: trimit ActivateSourceID (inst=0x%08x)", (unsigned)inst);
     unit_telnet_cmd(cmd, resp, sizeof resp, 1500);
@@ -1434,42 +1449,46 @@ static void source_bt_run(bool check_last)
         uint32_t addr = inst + 0xb4;
         uint32_t base = addr & ~0xFU;
         int idx = (int)((addr - base) / 4);
-        char dcmd[48], prefix[32];
+        char dcmd[48];
         snprintf(dcmd, sizeof dcmd, "d 0x%08x,4,4", (unsigned)base);
-        snprintf(prefix, sizeof prefix, "0x%08x:", (unsigned)base);
         if (unit_telnet_cmd(dcmd, resp, sizeof resp, 1600))
-            pos = parse_mem_word(resp, prefix, idx);
+            pos = parse_mem_word_addr(resp, base, idx);
         if (pos == 8) break;
     }
     if (pos != 8) {
         snprintf(cmd, sizeof cmd,
-                 "taskSpawn(\"tSF%u\",100,0,30000,0x01693d10,0x%08x,8,1,1)",
+                 "taskSpawn(\"tSF%u\",100,0,30000,0x016977d0,0x%08x,8,1,1)",
                  (unsigned)(esp_timer_get_time() % 100000), (unsigned)inst);
         ESP_LOGW(TAG, "sursa BT: fallback ForceSchedulerPosition");
         unit_telnet_cmd(cmd, resp, sizeof resp, 1500);
         vTaskDelay(pdMS_TO_TICKS(700));
         uint32_t addr = inst + 0xb4, base = addr & ~0xFU;
         int idx = (int)((addr - base) / 4);
-        char dcmd[48], prefix[32];
+        char dcmd[48];
         snprintf(dcmd, sizeof dcmd, "d 0x%08x,4,4", (unsigned)base);
-        snprintf(prefix, sizeof prefix, "0x%08x:", (unsigned)base);
         if (unit_telnet_cmd(dcmd, resp, sizeof resp, 1600))
-            pos = parse_mem_word(resp, prefix, idx);
+            pos = parse_mem_word_addr(resp, base, idx);
     }
     ESP_LOGI(TAG, "sursa BT: SchedulPos=%u %s", (unsigned)pos, pos == 8 ? "Bluetooth OK" : "NU e 8");
     diagf("src pos=%u %s", (unsigned)pos, pos == 8 ? "OK" : "FAIL");
 }
 
-static uint32_t parse_mem_word(const char *out, const char *prefix, int idx)
+static uint32_t parse_mem_word_addr(const char *out, uint32_t addr, int idx)
 {
     if (!out) return 0;
-    const char *p = strstr(out, prefix);
-    if (!p) return 0;
-    p += strlen(prefix);
-    for (int i = 0; i <= idx; i++) {
-        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
-        if (i == idx) return (uint32_t)strtoul(p, NULL, 16);
-        while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && *p != '*') p++;
+    for (const char *p = out; *p; p++) {
+        if (*p != '0' || (p[1] != 'x' && p[1] != 'X')) continue;
+        char *end = NULL;
+        unsigned long v = strtoul(p + 2, &end, 16);
+        if (!end || v != (unsigned long)addr) continue;
+        const char *q = strchr(end, ':');
+        if (!q) continue;
+        q++;
+        for (int i = 0; i <= idx; i++) {
+            while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+            if (i == idx) return (uint32_t)strtoul(q, NULL, 16);
+            while (*q && *q != ' ' && *q != '\t' && *q != '\r' && *q != '\n' && *q != '*') q++;
+        }
     }
     return 0;
 }
@@ -1534,18 +1553,18 @@ static void screen_auto_task(void *arg)
             uint32_t kim = 0;
             for (int t = 0; t < 5 && !kim; t++) {
                 if (s_scr_force || src_pending()) { restart = true; break; }
-                if (!unit_telnet_cmd("d 0x03668fc0,4,4", resp, sizeof resp, 2200)) {
+                if (!unit_telnet_cmd("d 0x036774d0,1,4", resp, sizeof resp, 2200)) {
                     s_scr_state = 2;
                     ESP_LOGW(TAG, "ecran auto: telnet unit esuat (incercarea %d)", t + 1);
                     if (t == 0) diagf("scr telnet FAIL");
                     if (!scr_delay(1500)) { restart = true; break; }
                     continue;
                 }
-                kim = parse_mem_word(resp, "0x03668fc0:", 2);
-                if ((kim >> 24) != 0x03) {
+                kim = parse_mem_word_addr(resp, 0x036774d0u, 0);
+                if (kim < 0x03000000u || kim >= 0x0f000000u) {
                     s_scr_state = 2;
                     ESP_LOGW(TAG, "ecran auto: KIM invalid raw=%.70s", resp);
-                    if (t == 0) diagf("scr kim INVALID");
+                    if (t == 0) { diagf("scr kim INVALID len=%u", (unsigned)strlen(resp)); diag_raw("scr", resp); }
                     kim = 0;
                     if (!scr_delay(1500)) { restart = true; break; }
                 }
@@ -1556,7 +1575,7 @@ static void screen_auto_task(void *arg)
             s_scr_tries++;
             char cmd[176];
             snprintf(cmd, sizeof cmd,
-                     "taskSpawn(\"tKF%u\",100,0,30000,0x014d6dc0,0x%08x,0x64ca,0x46,0)",
+                     "taskSpawn(\"tKF%u\",100,0,30000,0x014da78c,0x%08x,0x64ca,0x46,0)",
                      (unsigned)(esp_timer_get_time() % 100000), (unsigned)kim);
             ESP_LOGI(TAG, "ecran auto: trimit F (KIM 0x%08x, incercarea %d%s)",
                      (unsigned)kim, attempt + 1, force ? " TEST" : "");

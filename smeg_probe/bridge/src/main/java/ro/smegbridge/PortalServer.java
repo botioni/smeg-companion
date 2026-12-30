@@ -413,6 +413,7 @@ final class PortalServer {
                 if (qp(query, "scr").equals("1")) { sendScreenInternet(); what.append("scr "); }
                 String ac = qp(query, "autoscr");
                 if (ac.equals("0") || ac.equals("1")) { sendAutoScreen(ac.equals("1")); what.append("autoscr=").append(ac).append(" "); }
+                if (qp(query, "blescan").equals("1")) { EspBle.restart(); what.append("blescan "); }
                 body = "{\"ok\":" + (what.length() > 0) + ",\"sent\":\"" + esc(what.toString().trim())
                         + "\",\"ble\":\"" + esc(EspBle.statusLine()) + "\"}";
             }

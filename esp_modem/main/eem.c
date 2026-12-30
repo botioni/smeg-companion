@@ -1479,7 +1479,15 @@ static void screen_auto_task(void *arg)
     (void)arg;
     bool done = false;
     int wait_cycles = 0;
+    int64_t last_st = 0;
     while (1) {
+        int64_t now_us = esp_timer_get_time();
+        if (now_us - last_st > 10000000LL) {
+            last_st = now_us;
+            diagf("st fw=%d eem=%d usb=%d heap=%u scr=%d auto=%d",
+                  SMEG_FW_VERSION, eem_mounted(), (int)tud_mounted(),
+                  (unsigned)esp_get_free_heap_size(), eem_screen_state(), eem_auto_screen());
+        }
         if (s_src_force || s_src_auto) {
             bool chk = s_src_auto ? true : false;
             s_src_force = 0; s_src_auto = 0;
@@ -1589,9 +1597,7 @@ static void stat_cb(void *arg)
     (void)arg;
     ESP_LOGI(TAG, "stare: usb=%d eem=%d rx=%u txc=%u tx=%u drop=%u echo=%u http=%u", (int)tud_mounted(), (int)s_mounted,
              (unsigned)s_rx_frames, (unsigned)s_tx_calls, (unsigned)s_tx_frames, (unsigned)s_drop, (unsigned)s_echo, (unsigned)s_http);
-    diagf("st fw=%d eem=%d usb=%d heap=%u scr=%d auto=%d",
-          SMEG_FW_VERSION, eem_mounted(), (int)tud_mounted(),
-          (unsigned)esp_get_free_heap_size(), eem_screen_state(), eem_auto_screen());
+    ble_srv_ensure_adv();
 }
 
 // ---------------- API public ----------------

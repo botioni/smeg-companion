@@ -13,9 +13,11 @@ import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.os.ParcelUuid;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
@@ -27,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -65,6 +68,9 @@ final class EspBle {
     private static volatile long lastTxOkAt = 0, lastTxFailAt = 0;
     private static volatile int txOkCount = 0, txFailCount = 0, lastWriteStatus = 0;
     private static volatile String lastWriteInfo = "";
+    private static volatile int scanStarts = 0, scanResults = 0;
+    private static volatile long lastScanResultAt = 0;
+    private static volatile String lastScanName = "", lastScanAddr = "";
 
     private EspBle() { }
 
@@ -92,6 +98,11 @@ final class EspBle {
             o.put("last_tx_ok_age_ms", lastTxOkAt == 0 ? -1 : now - lastTxOkAt);
             o.put("last_tx_fail_age_ms", lastTxFailAt == 0 ? -1 : now - lastTxFailAt);
             o.put("last_notify_age_ms", lastNotifyAt == 0 ? -1 : now - lastNotifyAt);
+            o.put("scan_starts", scanStarts);
+            o.put("scan_results", scanResults);
+            o.put("last_scan_age_ms", lastScanResultAt == 0 ? -1 : now - lastScanResultAt);
+            o.put("last_scan_name", lastScanName);
+            o.put("last_scan_addr", lastScanAddr);
             org.json.JSONArray a = new org.json.JSONArray();
             synchronized (NLOG) { for (String l : NLOG) a.put(l); }
             o.put("notify", a);
@@ -149,6 +160,18 @@ final class EspBle {
         scanning = false;
     }
 
+    /** Reia scanarea BLE (diagnostic: /api/cmd?blescan=1). */
+    static synchronized void restart() {
+        BluetoothGatt g = gatt;
+        if (g != null) closeGatt(g);
+        stopScan();
+        scanning = false;
+        state = running ? ST_SCAN : ST_OFF;
+        addLog("restart scan");
+        H.removeCallbacks(POLL);
+        if (running) H.postDelayed(POLL, 100);
+    }
+
     static String statusLine() {
         switch (state) {
         case ST_CONN: return "BLE: conectat (" + NAME + ")";
@@ -196,12 +219,14 @@ final class EspBle {
         if (sc == null) { state = ST_ERR; return; }
         scanning = true;
         state = ST_SCAN;
+        scanStarts++;
         try {
-            ScanFilter filter = new ScanFilter.Builder().setDeviceName(NAME).build();
             ScanSettings settings = new ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
-            sc.startScan(Collections.singletonList(filter), settings, scanCb);
+            // fara filtru de nume (unele telefoane nu vad numele din ADV/scan rsp); potrivim in callback
+            sc.startScan(Collections.<ScanFilter>emptyList(), settings, scanCb);
         } catch (Exception e) {
+            addLog("scan err " + e);
             scanning = false;
             state = ST_ERR;
             return;
@@ -226,13 +251,39 @@ final class EspBle {
 
     private static final ScanCallback scanCb = new ScanCallback() {
         @Override public void onScanResult(int callbackType, ScanResult result) {
-            if (gatt != null) return;
+            if (gatt != null || result == null) return;
+            scanResults++;
+            lastScanResultAt = System.currentTimeMillis();
             BluetoothDevice dev = result.getDevice();
             if (dev == null) return;
-            stopScan();
-            connect(dev);
+            String name = null;
+            List<ParcelUuid> uuids = null;
+            try {
+                ScanRecord rec = result.getScanRecord();
+                if (rec != null) {
+                    name = rec.getDeviceName();
+                    uuids = rec.getServiceUuids();
+                }
+            } catch (Exception ignored) { }
+            if (name == null || name.isEmpty()) {
+                try { name = dev.getName(); } catch (Exception ignored) { }
+            }
+            if (name == null) name = "";
+            String addr = "";
+            try { addr = dev.getAddress(); } catch (Exception ignored) { }
+            if (!name.isEmpty()) { lastScanName = name; lastScanAddr = addr; }
+            boolean match = NAME.equalsIgnoreCase(name)
+                    || (uuids != null && uuids.contains(new ParcelUuid(SVC)));
+            if (match) {
+                addLog("gasit " + NAME + " " + addr + " rssi=" + result.getRssi());
+                stopScan();
+                connect(dev);
+            } else if (name.toUpperCase(Locale.US).contains("SMEG")) {
+                addLog("vazut " + name + " " + addr);
+            }
         }
         @Override public void onScanFailed(int errorCode) {
+            addLog("scan fail " + errorCode);
             scanning = false;
             state = ST_ERR;
         }

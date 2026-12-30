@@ -12,3 +12,4 @@ size_t ble_srv_get_data(char *out, size_t outsz);
 size_t ble_srv_get_public(char *out, size_t outsz);
 size_t ble_srv_get_nfull(char *out, size_t outsz, uint32_t *ver);
 void ble_srv_notify(const char *msg);
+void ble_srv_ensure_adv(void);

@@ -500,6 +500,14 @@ size_t ble_srv_get_data(char *out, size_t outsz)
     return n;
 }
 
+void ble_srv_ensure_adv(void)
+{
+    if (s_conn_handle != BLE_HS_CONN_HANDLE_NONE) return;
+    if (ble_gap_adv_active()) return;
+    ESP_LOGW(TAG, "adv inactiv -> repornesc");
+    start_advertising();
+}
+
 void ble_srv_notify(const char *msg)
 {
     if (!msg || !*msg || s_conn_handle == BLE_HS_CONN_HANDLE_NONE || !s_notify_enabled || !s_tx_val_handle) return;

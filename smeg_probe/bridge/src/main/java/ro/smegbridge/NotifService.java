@@ -265,7 +265,7 @@ public class NotifService extends NotificationListenerService {
                     added++;
                 }
             }
-            return "{\"tot\":" + tot + ",\"off\":0,\"items\":[" + sb + "]}";
+            return "{\"tot\":" + added + ",\"off\":0,\"items\":[" + sb + "]}";
         } catch (Exception e) {
             return "{\"tot\":0,\"off\":0,\"items\":[]}";
         }

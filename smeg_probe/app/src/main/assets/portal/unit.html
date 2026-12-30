@@ -202,11 +202,11 @@ function openN(keep){
   skel();
   if(ALLLOAD){drawN();return;}
   nGet('/api/notifs?o=0&n=20',function(o){
-    if(!o){ALL=[];TOT=0;}else{ALL=o.items||[];TOT=o.tot||ALL.length;for(var q=0;q<ALL.length;q++)seen(ALL[q]);}
+    if(!o){ALL=[];TOT=0;}else{ALL=o.items||[];TOT=(o.tot!==undefined?o.tot:ALL.length);for(var q=0;q<ALL.length;q++)seen(ALL[q]);}
     ALLLOAD=1;NO=0;drawN();});
 }
 function drawN(){
-  var tot=TOT,per=5,pg=ALL.slice(NO,NO+per),e=NO+pg.length,i,h='<div class="hd">Notificari ('+tot+')</div>';
+  var tot=Math.min(TOT,ALL.length),per=5,pg=ALL.slice(NO,NO+per),e=NO+pg.length,i,h='<div class="hd">Notificari ('+tot+')</div>';
   for(i=0;i<pg.length;i++){var it=pg[i],col=safeCol(it.color),ap=it.app||'?';
     h+='<div class="nr" style="top:'+(40+i*56)+'px" onclick="showN('+i+')"><div class="ni" style="background:'+col+'">'+esc(ap.charAt(0).toUpperCase())+icoImg(it)+'</div>'
       +'<div class="na">'+esc(ap.toUpperCase())+'</div><div class="nm">'+esc(it.time||'')+'</div>'

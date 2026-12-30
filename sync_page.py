@@ -1,5 +1,5 @@
 """Sincronizeaza pagina unit (unit.html) in assets app/bridge si stick."""
-import hashlib, re, sys
+import hashlib, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(r"C:\Users\user\smeg")
@@ -42,6 +42,8 @@ def main() -> int:
     for path, text in targets.items():
         path.write_text(text, encoding="utf-8")
         print("scris", path, md5(text), len(text))
+    # actualizeaza si copia embed-uita in ESP + page_build.h (unit build)
+    subprocess.run([sys.executable, str(ROOT / "esp_modem" / "make_page.py")], check=True)
     return 0
 
 if __name__ == "__main__":

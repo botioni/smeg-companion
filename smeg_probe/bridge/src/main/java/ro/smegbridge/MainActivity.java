@@ -1357,7 +1357,8 @@ public class MainActivity extends Activity {
                         return;
                     }
                     pageLogAppend(lg.toString() + "\nInstalez din card in unitate...\n");
-                    PageDeploy.deployFromCard(getApplicationContext(), net, EspAp.host(getApplicationContext()), lg);
+                    int expectBytes = html.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                    PageDeploy.deployFromCard(getApplicationContext(), net, EspAp.host(getApplicationContext()), expectBytes, lg);
                     pageLogAppend(lg.toString());
                 } catch (Exception e) {
                     pageLogAppend(lg.toString() + "\nEroare: " + e + "\n");

@@ -322,16 +322,20 @@ final class PageDeploy {
     static boolean uploadPageToEsp(Context c, android.net.Network net, String html, StringBuilder log) {
         try {
             String url = EspAp.base(c) + "/api/upload?name=our.html";
-            String r = EspAp.post(net, url, html.getBytes("UTF-8"), "text/html; charset=utf-8", null);
-            log.append("scriu our.html in cardul ESP (").append(html.length()).append(" B): ").append(shortOut(r)).append("\n");
-            return r != null && r.contains("\"ok\":true");
+            byte[] bytes = html.getBytes("UTF-8");
+            String r = EspAp.post(net, url, bytes, "text/html; charset=utf-8", null);
+            log.append("scriu our.html in cardul ESP (").append(bytes.length).append(" B): ").append(shortOut(r)).append("\n");
+            boolean ok = r != null && r.contains("\"ok\":true") && r.contains("\"size\":" + bytes.length);
+            log.append(ok ? "Card ESP VERIFICAT: " + bytes.length + " B\n"
+                          : "EROARE: cardul ESP nu confirma " + bytes.length + " B\n");
+            return ok;
         } catch (Exception e) {
             log.append("Eroare upload card ESP: ").append(e).append("\n");
             return false;
         }
     }
 
-    static String deployFromCard(Context c, android.net.Network net, String espHost, StringBuilder log) {
+    static String deployFromCard(Context c, android.net.Network net, String espHost, int expectedBytes, StringBuilder log) {
         log.append("Tinta: ").append(net != null ? (espHost + ":2323 (ESP AP proxy)") : targetLabel(c)).append("\n");
         String bd = runUnitVia(c, net, espHost, "ll(\"/bd0\",1)", 5000);
         if (bd == null || !bd.toLowerCase().contains("our.html")) {
@@ -347,6 +351,19 @@ final class PageDeploy {
                 "cp(\"/bd0/our.html\",\"/USER_DATA/internet_user/our.html\")", 20000))).append("\n");
         log.append("ll: ").append(shortOut(runUnitVia(c, net, espHost,
                 "ll(\"/USER_DATA/internet_user\",1)", 5000))).append("\n");
+        runUnitVia(c, net, espHost, "pf=fopen(\"/USER_DATA/internet_user/our.html\",\"r\")", 4000);
+        runUnitVia(c, net, espHost, "fseek(pf,0,2)", 4000);
+        String sizeOut = runUnitVia(c, net, espHost, "ftell(pf)", 4000);
+        runUnitVia(c, net, espHost, "fclose(pf)", 4000);
+        int got = -1;
+        if (sizeOut != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("value\\s*=\\s*(-?\\d+)").matcher(sizeOut);
+            while (m.find()) {
+                try { got = Integer.parseInt(m.group(1)); } catch (Exception ignored) { }
+            }
+        }
+        if (got == expectedBytes) log.append("VERIFICAT pagina pe unitate: " + got + " B (OK)\n");
+        else log.append("ATENTIE: pagina pe unitate are " + got + " B, asteptat " + expectedBytes + " B\n");
         String suf = String.valueOf(System.currentTimeMillis() % 100000);
         String setCmd = "taskSpawn(\"tUrl" + suf + "\", 100, 0, 30000, 0x01113ba0, \"up_config\", \"internet\", \"URL_PSA_portal\", \"/USER_DATA/internet_user/our.html\", 0)";
         log.append("portal: ").append(shortOut(runUnitVia(c, net, espHost, setCmd, 4000))).append("\n");

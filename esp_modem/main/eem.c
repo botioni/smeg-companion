@@ -1346,10 +1346,7 @@ static bool unit_telnet_cmd(const char *cmd, char *out, size_t outsz, int read_m
     if (out && outsz) out[0] = 0;
     int fd = unit_tcp_connect(3000);
     if (fd < 0) return false;
-    static const uint8_t refuse[] = {
-        0xFF, 0xFB, 1, 0xFF, 0xFD, 1, 0xFF, 0xFC, 1, 0xFF, 0xFE, 1
-    };
-    send(fd, refuse, sizeof refuse, 0);
+    // ca Bridge /api/raw: nu trimitem negociere telnet (serverul isi trimite singur optiunile)
     char line[256];
     int ln = snprintf(line, sizeof line, "%s\r\n", cmd);
     if (ln > 0) send(fd, line, ln, 0);

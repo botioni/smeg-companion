@@ -190,7 +190,7 @@ function killToast(){if(TSTT){clearTimeout(TSTT);TSTT=null;}var t=$('tst');if(t)
 function toastOpen(){var id=TSTID;killToast();itemN(id);}
 var NO=0,NMODE=0,DY=null,DRG=0,ALL=[],ALLLOAD=0;
 function nMove(d){var tot=ALL.length;var n=NO+d;if(n<0)n=0;if(n>=tot)n=Math.max(0,tot-5);if(n===NO)return;NO=n;drawN();}
-function skel(){var h='<div class="hd">Notificari</div>',i;for(i=0;i<5;i++)h+='<div class="nr" style="top:'+(40+i*56)+'px"><div class="ni" style="background:#1d3b57"></div><div class="na" style="color:#2c5578">....</div></div>';h+='<div class="g" style="left:240px;top:316px;width:180px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';$('ovp').innerHTML=h;$('ovl').style.display='block';}
+function skel(){var h='<div class="hd">Notificari</div>',i;for(i=0;i<5;i++)h+='<div class="nr" style="top:'+(40+i*56)+'px"><div class="ni" style="background:#1d3b57"></div><div class="na" style="color:#2c5578">....</div></div>';h+='<div class="g" style="left:240px;top:322px;width:180px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';$('ovp').innerHTML=h;$('ovl').style.display='block';}
 function bScroll(d){var b=$('nbody');if(b)b.scrollTop+=d;}
 function nGet(u,cb){var x;try{x=mkXHR();}catch(z){cb(null);return;}if(!x){cb(null);return;}
   try{x.open('GET',B+u+'&t='+(new Date()).getTime(),true);try{x.timeout=3000;}catch(z){}
@@ -212,17 +212,17 @@ function drawN(){
       +'<div class="na">'+esc(ap.toUpperCase())+'</div><div class="nm">'+esc(it.time||'')+'</div>'
       +'<div class="nt">'+(it.title?'<b>'+esc(it.title)+'</b>  ':'')+esc(it.text||'')+'</div></div>';}
   if(!tot)h+='<div style="position:absolute;left:0;right:0;top:140px;text-align:center;font-size:24px;color:#7fbbe8">Nicio notificare</div>';
-  h+='<div class="g" style="left:240px;top:316px;width:180px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';
+  h+='<div class="g" style="left:240px;top:322px;width:180px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';
   if(ALL.length>per){
-    h+='<div class="g" style="left:10px;top:316px;width:110px;height:40px;line-height:40px;text-align:center;font-size:18px;color:#fff;opacity:'+(NO>0?1:0.35)+'" onclick="nMove(-5)">PAG -</div>';
-    h+='<div class="g" style="left:540px;top:316px;width:110px;height:40px;line-height:40px;text-align:center;font-size:18px;color:#fff;opacity:'+(NO+per<ALL.length?1:0.35)+'" onclick="nMove(5)">PAG +</div>';
-    h+='<div style="position:absolute;left:420px;top:316px;width:114px;height:40px;line-height:40px;text-align:center;font-size:16px;color:#7fbbe8">'+(NO+1)+'-'+e+' / '+tot+'</div>';}
+    h+='<div class="g" style="left:10px;top:322px;width:110px;height:40px;line-height:40px;text-align:center;font-size:18px;color:#fff;opacity:'+(NO>0?1:0.35)+'" onclick="nMove(-5)">PAG -</div>';
+    h+='<div class="g" style="left:540px;top:322px;width:110px;height:40px;line-height:40px;text-align:center;font-size:18px;color:#fff;opacity:'+(NO+per<ALL.length?1:0.35)+'" onclick="nMove(5)">PAG +</div>';
+    h+='<div style="position:absolute;left:420px;top:322px;width:114px;height:40px;line-height:40px;text-align:center;font-size:16px;color:#7fbbe8">'+(NO+1)+'-'+e+' / '+tot+'</div>';}
   $('ovp').innerHTML=h;$('ovl').style.display='block';
 }
 function showN(i){if(DRG)return;var it=ALL[NO+i];if(!it)return;itemN(it.id,it);}
 function skel2(){var h='<div class="hd">Se incarca...</div><div class="ni" style="left:16px;top:56px;width:48px;height:48px;background:#1d3b57"></div>',i;
   for(i=0;i<4;i++)h+='<div style="position:absolute;left:'+(i?16:80)+'px;top:'+(i?124+i*34:62)+'px;width:'+(i==3?260:(i?560:380))+'px;height:18px;background:#1d3b57"></div>';
-  h+='<div class="g" style="left:110px;top:316px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="openN(1)">INAPOI</div><div class="g" style="left:350px;top:316px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';
+  h+='<div class="g" style="left:110px;top:322px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="openN(1)">INAPOI</div><div class="g" style="left:350px;top:322px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';
   $('ovp').innerHTML=h;$('ovl').style.display='block';}
 function showItem(o){
     DT=o;NMODE=1;var col=safeCol(o.color),ap=o.app||'?';
@@ -231,10 +231,10 @@ function showItem(o){
      +'<div class="ni" style="left:16px;top:56px;width:48px;height:48px;line-height:48px;font-size:26px;background:'+col+'">'+esc(ap.charAt(0).toUpperCase())+icoImg(o)+'</div>'
      +'<div style="position:absolute;left:80px;right:16px;top:54px;font-size:27px;line-height:34px;font-weight:bold;color:#0abbef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(o.title||ap)+'</div>'
      +'<div id="nbody" style="position:absolute;left:16px;right:16px;top:116px;height:188px;overflow:hidden;font-size:22px;line-height:28px;color:#f0f4f2">'+(body?esc(body).split(String.fromCharCode(10)).join('<br>'):'(fara continut)')+'</div>'
-     +'<div class="g" style="left:110px;top:316px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="openN(1)">INAPOI</div>'
-     +'<div class="g" style="left:20px;top:316px;width:70px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="bScroll(-84)">&#9650;</div>'
-     +'<div class="g" style="left:568px;top:316px;width:70px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="bScroll(84)">&#9660;</div>'
-     +'<div class="g" style="left:350px;top:316px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';
+     +'<div class="g" style="left:110px;top:322px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="openN(1)">INAPOI</div>'
+     +'<div class="g" style="left:20px;top:322px;width:70px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="bScroll(-84)">&#9650;</div>'
+     +'<div class="g" style="left:568px;top:322px;width:70px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="bScroll(84)">&#9660;</div>'
+     +'<div class="g" style="left:350px;top:322px;width:200px;height:40px;line-height:40px;text-align:center;font-size:22px;color:#fff" onclick="closeN()">INCHIDE</div>';
     $('ovp').innerHTML=h;$('ovl').style.display='block';
 }
 function itemN(id,it0){

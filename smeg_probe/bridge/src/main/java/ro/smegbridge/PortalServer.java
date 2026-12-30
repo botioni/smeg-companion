@@ -16,7 +16,7 @@ import java.util.Locale;
 final class PortalServer {
     private static final int PORT = 8080;
     /** Versiunea paginii servite; creste cand schimbam HTML-ul. */
-    static final int PAGE_BUILD = 22;
+    static final int PAGE_BUILD = 23;
     /** Versiunea paginii Unit (stil unitate), separata de pagina clasica. */
     static final int UNIT_BUILD = 24;
     private static ServerSocket server;
@@ -405,6 +405,17 @@ final class PortalServer {
             }
             else if (path.equals("/api/diag")) body = "{\"build\":" + PAGE_BUILD
                     + ",\"page\":\"" + esc(LAST_VIEW) + "\"}";
+            else if (path.equals("/api/blelog")) body = EspBle.diagJson();
+            else if (path.equals("/api/cmd")) {
+                StringBuilder what = new StringBuilder();
+                if (qp(query, "src").equals("1")) { sendSourceBt(); what.append("src "); }
+                if (qp(query, "asrc").equals("1")) { sendAutoSourceBt(); what.append("asrc "); }
+                if (qp(query, "scr").equals("1")) { sendScreenInternet(); what.append("scr "); }
+                String ac = qp(query, "autoscr");
+                if (ac.equals("0") || ac.equals("1")) { sendAutoScreen(ac.equals("1")); what.append("autoscr=").append(ac).append(" "); }
+                body = "{\"ok\":" + (what.length() > 0) + ",\"sent\":\"" + esc(what.toString().trim())
+                        + "\",\"ble\":\"" + esc(EspBle.statusLine()) + "\"}";
+            }
             else if (path.equals("/api/fw/check")) {
                 int seen = ip(qp(query, "v"), -1);
                 if (seen >= 0) ESP_FW_SEEN = seen;
@@ -673,6 +684,26 @@ final class PortalServer {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Linie BLE mica doar cu comenzile active (src/asrc/scr/autoscr), trimisa imediat inaintea JSON-ului mare. */
+    static String bleControlJson() {
+        long nowMs = System.currentTimeMillis();
+        StringBuilder b = new StringBuilder("{\"tok\":\"" + EspBle.TOKEN + "\"");
+        boolean any = false;
+        if (SRC_SEQ_UNTIL > 0 && nowMs < SRC_SEQ_UNTIL) {
+            b.append(",\"src\":").append(SRC_SEQ); any = true;
+        }
+        if (ASRC_SEQ_UNTIL > 0 && nowMs < ASRC_SEQ_UNTIL) {
+            b.append(",\"asrc\":").append(ASRC_SEQ); any = true;
+        }
+        if (SCR_SEQ_UNTIL > 0 && nowMs < SCR_SEQ_UNTIL) {
+            b.append(",\"scr\":").append(SCR_SEQ); any = true;
+        }
+        if (AUTOSCR_CMD >= 0 && nowMs < AUTOSCR_CMD_UNTIL) {
+            b.append(",\"autoscr\":").append(AUTOSCR_CMD); any = true;
+        }
+        return any ? b.append("}").toString() : null;
     }
 
     /** Payload compact trimis prin BLE la ESP (cache pentru pagina din unitate). */

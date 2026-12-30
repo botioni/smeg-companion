@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
@@ -21,8 +22,12 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +49,8 @@ final class EspBle {
     private static BluetoothAdapter adapter;
     private static volatile BluetoothGatt gatt;
     private static volatile BluetoothGattCharacteristic rxChar;
+    private static volatile BluetoothGattCharacteristic txChar;
+    private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static volatile int sMtu = 23;
     private static volatile int state = ST_OFF;
     private static volatile boolean running = false;
@@ -52,8 +59,47 @@ final class EspBle {
     private static volatile boolean writeOk = false;
     private static Thread sender;
     private static Runnable scanStop;
+    private static final ArrayList<String> NLOG = new ArrayList<>();
+    private static final StringBuilder NLINE = new StringBuilder();
+    private static volatile long lastNotifyAt = 0;
+    private static volatile long lastTxOkAt = 0, lastTxFailAt = 0;
+    private static volatile int txOkCount = 0, txFailCount = 0, lastWriteStatus = 0;
+    private static volatile String lastWriteInfo = "";
 
     private EspBle() { }
+
+    private static void addLog(String s) {
+        if (s == null) return;
+        String line = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + " " + s;
+        synchronized (NLOG) {
+            NLOG.add(line);
+            while (NLOG.size() > 80) NLOG.remove(0);
+        }
+    }
+
+    static String diagJson() {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("state", statusLine());
+            o.put("state_id", state);
+            o.put("running", running);
+            o.put("mtu", sMtu);
+            o.put("tx_ok", txOkCount);
+            o.put("tx_fail", txFailCount);
+            o.put("last_write_status", lastWriteStatus);
+            o.put("last_write_info", lastWriteInfo);
+            long now = System.currentTimeMillis();
+            o.put("last_tx_ok_age_ms", lastTxOkAt == 0 ? -1 : now - lastTxOkAt);
+            o.put("last_tx_fail_age_ms", lastTxFailAt == 0 ? -1 : now - lastTxFailAt);
+            o.put("last_notify_age_ms", lastNotifyAt == 0 ? -1 : now - lastNotifyAt);
+            org.json.JSONArray a = new org.json.JSONArray();
+            synchronized (NLOG) { for (String l : NLOG) a.put(l); }
+            o.put("notify", a);
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"err\":\"" + e + "\"}";
+        }
+    }
 
     private static final Runnable POLL = new Runnable() {
         @Override public void run() {
@@ -209,7 +255,7 @@ final class EspBle {
 
     private static void closeGatt(BluetoothGatt g) {
         if (g == null) return;
-        if (gatt == g) { gatt = null; rxChar = null; sMtu = 23; }
+        if (gatt == g) { gatt = null; rxChar = null; txChar = null; sMtu = 23; synchronized (NLINE) { NLINE.setLength(0); } }
         try { g.disconnect(); } catch (Exception ignored) { }
         try { g.close(); } catch (Exception ignored) { }
         if (state == ST_CONN) state = ST_SCAN;
@@ -219,33 +265,65 @@ final class EspBle {
     private static final BluetoothGattCallback gattCb = new BluetoothGattCallback() {
         @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                addLog("conn status=" + status);
                 state = ST_SCAN;
                 startSecurity(g);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                addLog("disconn status=" + status);
                 closeGatt(g);
             }
         }
         @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
-            if (status != BluetoothGatt.GATT_SUCCESS) { closeGatt(g); return; }
+            if (status != BluetoothGatt.GATT_SUCCESS) { addLog("svc err=" + status); closeGatt(g); return; }
             try {
                 BluetoothGattService svc = g.getService(SVC);
-                if (svc == null) { closeGatt(g); return; }
+                if (svc == null) { addLog("svc lipsa"); closeGatt(g); return; }
                 rxChar = svc.getCharacteristic(RX);
-                if (rxChar == null) { closeGatt(g); return; }
+                if (rxChar == null) { addLog("rx lipsa"); closeGatt(g); return; }
+                txChar = svc.getCharacteristic(TX);
                 try { g.requestMtu(247); } catch (Exception ignored) { }
+                if (txChar != null) {
+                    try {
+                        g.setCharacteristicNotification(txChar, true);
+                        BluetoothGattDescriptor d = txChar.getDescriptor(CCCD);
+                        if (d != null) {
+                            if (Build.VERSION.SDK_INT >= 33) {
+                                g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                            } else {
+                                d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                                g.writeDescriptor(d);
+                            }
+                            addLog("notify subscribe");
+                        }
+                    } catch (Exception e) { addLog("notify err " + e); }
+                } else addLog("tx lipsa");
+                addLog("services ok");
                 state = ST_CONN;
                 startSender();
             } catch (Exception e) {
+                addLog("discover ex " + e);
                 closeGatt(g);
             }
         }
         @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
             if (status == BluetoothGatt.GATT_SUCCESS && mtu > 22) sMtu = mtu;
+            addLog("mtu=" + mtu + " st=" + status);
+        }
+        @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic ch) {
+            try { onNotifyValue(ch.getValue()); } catch (Exception ignored) { }
+        }
+        @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic ch, byte[] value) {
+            onNotifyValue(value);
         }
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
             if (status == 5 || status == 15) {   // INSUFFICIENT_AUTHENTICATION / ENCRYPTION
+                txFailCount++;
+                lastTxFailAt = System.currentTimeMillis();
+                lastWriteStatus = status;
+                lastWriteInfo = "auth";
                 // cheia din telefon nu mai corespunde (ESP a sters perechile): stergem bond-ul si reimperechem
                 try { BluetoothDevice d = g.getDevice(); if (d != null) removeBond(d); } catch (Exception ignored) { }
+                addLog("write auth err=" + status);
                 writeOk = false;
                 CountDownLatch l0 = writeLatch;
                 if (l0 != null) l0.countDown();
@@ -253,10 +331,40 @@ final class EspBle {
                 return;
             }
             writeOk = (status == BluetoothGatt.GATT_SUCCESS);
+            if (writeOk) {
+                txOkCount++;
+                lastTxOkAt = System.currentTimeMillis();
+            } else {
+                txFailCount++;
+                lastTxFailAt = System.currentTimeMillis();
+                lastWriteStatus = status;
+                lastWriteInfo = ch == null ? "?" : ch.getUuid().toString();
+                addLog("write err=" + status);
+            }
             CountDownLatch l = writeLatch;
             if (l != null) l.countDown();
         }
     };
+
+    private static void onNotifyValue(byte[] value) {
+        if (value == null || value.length == 0) return;
+        lastNotifyAt = System.currentTimeMillis();
+        String s = new String(value, StandardCharsets.UTF_8);
+        synchronized (NLINE) {
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == '\n' || c == '\r') {
+                    if (NLINE.length() > 0) {
+                        String line = NLINE.toString();
+                        NLINE.setLength(0);
+                        addLog("esp " + line);
+                    }
+                } else if (NLINE.length() < 300) {
+                    NLINE.append(c);
+                }
+            }
+        }
+    }
 
     private static void removeBond(BluetoothDevice d) {
         try { d.getClass().getMethod("removeBond").invoke(d); } catch (Exception ignored) { }
@@ -298,10 +406,21 @@ final class EspBle {
         if (sender != null && sender.isAlive()) return;
         sender = new Thread(() -> {
             int lastNf = -1;
+            String lastCtrl = null;
             while (running && state == ST_CONN && gatt != null && rxChar != null) {
                 try {
-                    String payload = PortalServer.bleJson();
-                    boolean ok = sendLine(payload);
+                    boolean ok = true;
+                    String ctrl = PortalServer.bleControlJson();
+                    if (ctrl == null) {
+                        lastCtrl = null;
+                    } else if (!ctrl.equals(lastCtrl)) {
+                        ok = sendLine(ctrl);
+                        if (ok) { lastCtrl = ctrl; addLog("ctrl tx"); }
+                    }
+                    if (ok) {
+                        String payload = PortalServer.bleJson();
+                        ok = sendLine(payload);
+                    }
                     if (ok) {
                         int nfv = NotifService.version();
                         if (nfv != lastNf) {
@@ -313,6 +432,7 @@ final class EspBle {
                         }
                     }
                     if (!ok) {
+                        addLog("tx fail mtu=" + sMtu);
                         BluetoothGatt g = gatt;
                         if (g != null) closeGatt(g);
                         break;

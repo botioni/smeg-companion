@@ -4,12 +4,14 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <fcntl.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_err.h"
+#include "esp_system.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
 #include "esp_http_server.h"
@@ -50,6 +52,16 @@ static volatile uint32_t s_scr_kim = 0;
 static volatile int s_scr_force = 0;
 static volatile int s_src_force = 0;
 static volatile int s_src_auto = 0;
+
+static void diagf(const char *fmt, ...)
+{
+    char b[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    ble_srv_notify(b);
+}
 
 int eem_usb_test_mode(void) { return s_usb_test; }
 
@@ -1374,6 +1386,7 @@ static uint32_t parse_mem_word(const char *out, const char *prefix, int idx);
 static void source_bt_run(bool check_last)
 {
     ESP_LOGI(TAG, "sursa BT: cerere %s", check_last ? "auto (verifica Last_Source)" : "manuala");
+    diagf("src run %s eem=%d", check_last ? "auto" : "man", eem_mounted());
     char resp[384];
     if (check_last) {
         int last = -1;
@@ -1390,9 +1403,10 @@ static void source_bt_run(bool check_last)
             ESP_LOGW(TAG, "sursa BT: Last_Source indisponibil (incercarea %d)", t + 1);
             vTaskDelay(pdMS_TO_TICKS(1500));
         }
-        if (last < 0) { ESP_LOGW(TAG, "sursa BT: nu pot citi Last_Source, abandonez"); return; }
+        if (last < 0) { ESP_LOGW(TAG, "sursa BT: nu pot citi Last_Source, abandonez"); diagf("src last FAIL"); return; }
         ESP_LOGI(TAG, "sursa BT: Last_Source=%d", last);
-        if (last != 8) { ESP_LOGI(TAG, "sursa BT: ultima sursa nu e Bluetooth (%d), nu comut", last); return; }
+        diagf("src last=%d", last);
+        if (last != 8) { ESP_LOGI(TAG, "sursa BT: ultima sursa nu e Bluetooth (%d), nu comut", last); diagf("src skip last=%d", last); return; }
     }
     uint32_t inst = 0;
     for (int t = 0; t < 8 && !inst; t++) {
@@ -1406,7 +1420,8 @@ static void source_bt_run(bool check_last)
             vTaskDelay(pdMS_TO_TICKS(1200));
         }
     }
-    if (!inst) { ESP_LOGW(TAG, "sursa BT: nu am instanta C_MGR_SRC, abandonez"); return; }
+    if (!inst) { ESP_LOGW(TAG, "sursa BT: nu am instanta C_MGR_SRC, abandonez"); diagf("src inst FAIL"); return; }
+    diagf("src inst=0x%08x", (unsigned)inst);
     char cmd[176];
     snprintf(cmd, sizeof cmd,
              "taskSpawn(\"tSBT%u\",100,0,30000,0x01693e98,0x%08x,0x1e600)",
@@ -1442,6 +1457,7 @@ static void source_bt_run(bool check_last)
             pos = parse_mem_word(resp, prefix, idx);
     }
     ESP_LOGI(TAG, "sursa BT: SchedulPos=%u %s", (unsigned)pos, pos == 8 ? "Bluetooth OK" : "NU e 8");
+    diagf("src pos=%u %s", (unsigned)pos, pos == 8 ? "OK" : "FAIL");
 }
 
 static uint32_t parse_mem_word(const char *out, const char *prefix, int idx)
@@ -1472,6 +1488,7 @@ static void screen_auto_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(400));
                 continue;
             }
+            diagf("cmd %s eem=1", chk ? "asrc" : "src");
             source_bt_run(chk);
             continue;
         }
@@ -1480,6 +1497,7 @@ static void screen_auto_task(void *arg)
             if (!eem_mounted()) { vTaskDelay(pdMS_TO_TICKS(300)); continue; }
             s_scr_force = 0;
             force = true;
+            diagf("cmd scr eem=1");
             done = false;
             wait_cycles = 0;
             s_scr_state = 1;
@@ -1511,6 +1529,7 @@ static void screen_auto_task(void *arg)
                 if (!unit_telnet_cmd("d 0x03668fc0,4,4", resp, sizeof resp, 2200)) {
                     s_scr_state = 2;
                     ESP_LOGW(TAG, "ecran auto: telnet unit esuat (incercarea %d)", t + 1);
+                    if (t == 0) diagf("scr telnet FAIL");
                     if (!scr_delay(1500)) { restart = true; break; }
                     continue;
                 }
@@ -1518,6 +1537,7 @@ static void screen_auto_task(void *arg)
                 if ((kim >> 24) != 0x03) {
                     s_scr_state = 2;
                     ESP_LOGW(TAG, "ecran auto: KIM invalid raw=%.70s", resp);
+                    if (t == 0) diagf("scr kim INVALID");
                     kim = 0;
                     if (!scr_delay(1500)) { restart = true; break; }
                 }
@@ -1533,6 +1553,7 @@ static void screen_auto_task(void *arg)
             ESP_LOGI(TAG, "ecran auto: trimit F (KIM 0x%08x, incercarea %d%s)",
                      (unsigned)kim, attempt + 1, force ? " TEST" : "");
             s_scr_state = 3;
+            diagf("scr F kim=0x%08x%s", (unsigned)kim, force ? " TEST" : "");
             uint32_t before_http = s_http;
             unit_telnet_cmd(cmd, resp, sizeof resp, 1600);
             int64_t wait_end = esp_timer_get_time() + 25000LL * 1000;
@@ -1545,11 +1566,13 @@ static void screen_auto_task(void *arg)
             if (!ok) {
                 s_scr_state = 5;
                 ESP_LOGW(TAG, "ecran auto: fara HTTP dupa F (incercarea %d)", attempt + 1);
+                diagf("scr nohttp try=%d", attempt + 1);
             }
         }
         if (ok) {
             s_scr_state = 4;
             ESP_LOGI(TAG, "ecran auto: Internet activ (HTTP de la unitate)");
+            diagf("scr HTTP OK");
             done = true;
             wait_cycles = 0;
         } else if (!restart) {
@@ -1566,6 +1589,9 @@ static void stat_cb(void *arg)
     (void)arg;
     ESP_LOGI(TAG, "stare: usb=%d eem=%d rx=%u txc=%u tx=%u drop=%u echo=%u http=%u", (int)tud_mounted(), (int)s_mounted,
              (unsigned)s_rx_frames, (unsigned)s_tx_calls, (unsigned)s_tx_frames, (unsigned)s_drop, (unsigned)s_echo, (unsigned)s_http);
+    diagf("st fw=%d eem=%d usb=%d heap=%u scr=%d auto=%d",
+          SMEG_FW_VERSION, eem_mounted(), (int)tud_mounted(),
+          (unsigned)esp_get_free_heap_size(), eem_screen_state(), eem_auto_screen());
 }
 
 // ---------------- API public ----------------

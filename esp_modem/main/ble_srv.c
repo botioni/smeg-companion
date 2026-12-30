@@ -13,6 +13,7 @@
 #include "host/ble_uuid.h"
 #include "host/ble_gap.h"
 #include "host/ble_gatt.h"
+#include "host/ble_att.h"
 #include "host/util/util.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -501,8 +502,23 @@ size_t ble_srv_get_data(char *out, size_t outsz)
 
 void ble_srv_notify(const char *msg)
 {
-    if (!msg || s_conn_handle == BLE_HS_CONN_HANDLE_NONE || !s_notify_enabled || !s_tx_val_handle) return;
-    struct os_mbuf *om = ble_hs_mbuf_from_flat(msg, strlen(msg));
-    if (om) ble_gatts_notify_custom(s_conn_handle, s_tx_val_handle, om);
+    if (!msg || !*msg || s_conn_handle == BLE_HS_CONN_HANDLE_NONE || !s_notify_enabled || !s_tx_val_handle) return;
+    size_t len = strlen(msg);
+    uint16_t mtu = ble_att_mtu(s_conn_handle);
+    size_t chunk = (mtu > 3) ? (size_t)(mtu - 3) : 20;
+    if (chunk > 180) chunk = 180;
+    if (chunk < 2) chunk = 2;
+    char out[192];
+    size_t pos = 0;
+    while (pos < len) {
+        size_t n = len - pos;
+        if (n > chunk - 1) n = chunk - 1;
+        memcpy(out, msg + pos, n);
+        out[n++] = '\n';
+        struct os_mbuf *om = ble_hs_mbuf_from_flat(out, n);
+        if (!om) break;
+        if (ble_gatts_notify_custom(s_conn_handle, s_tx_val_handle, om) != 0) break;
+        pos += n - 1;
+    }
 }
 

@@ -1495,8 +1495,10 @@ static uint32_t parse_mem_word_addr(const char *out, uint32_t addr, int idx)
         char *end = NULL;
         unsigned long v = strtoul(p + 2, &end, 16);
         if (!end || v != (unsigned long)addr) continue;
-        const char *q = strchr(end, ':');
-        if (!q) continue;
+        // adresa trebuie urmata imediat de ':' (nu colon din linia NOTE:)
+        const char *q = end;
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != ':') continue;
         q++;
         for (int i = 0; i <= idx; i++) {
             while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;

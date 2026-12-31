@@ -71,6 +71,21 @@ final class EspBle {
     private static volatile int scanStarts = 0, scanResults = 0;
     private static volatile long lastScanResultAt = 0;
     private static volatile String lastScanName = "", lastScanAddr = "";
+    private static volatile boolean scanDone = false;
+    private static final String PREFS = "blecfg";
+    private static final String P_MAC = "esp_mac";
+
+    private static String savedMac() {
+        try { return ctx == null ? "" : ctx.getSharedPreferences(PREFS, 0).getString(P_MAC, ""); }
+        catch (Exception e) { return ""; }
+    }
+
+    private static void saveMac(String mac) {
+        try {
+            if (ctx != null && mac != null && !mac.isEmpty())
+                ctx.getSharedPreferences(PREFS, 0).edit().putString(P_MAC, mac).apply();
+        } catch (Exception ignored) { }
+    }
 
     private EspBle() { }
 
@@ -116,22 +131,12 @@ final class EspBle {
         @Override public void run() {
             if (!running) return;
             H.removeCallbacks(POLL);
-            if (state == ST_CONN || gatt != null) {
-                H.postDelayed(POLL, 1000);
-                return;
-            }
-            if (!hasPerms()) {
-                state = ST_PERM;
-                H.postDelayed(POLL, 4000);
-                return;
-            }
-            if (adapter == null || !adapter.isEnabled()) {
-                state = ST_ERR;
-                H.postDelayed(POLL, 3000);
-                return;
-            }
-            if (!scanning) startScan();
-            H.postDelayed(POLL, 1500);
+            if (state == ST_CONN || gatt != null) return;   // fara treziri periodice cat e conectat/auto-connect armat
+            if (!hasPerms()) { state = ST_PERM; return; }
+            if (adapter == null || !adapter.isEnabled()) { state = ST_ERR; scanDone = false; return; }
+            String mac = savedMac();
+            if (!mac.isEmpty()) startAutoConnect(mac);   // controllerul BT gestioneaza reconectarea cu consum mic
+            else if (!scanning && !scanDone) startScan();
         }
     };
 
@@ -158,6 +163,18 @@ final class EspBle {
         closeGatt(gatt);
         if (sender != null) { sender.interrupt(); sender = null; }
         scanning = false;
+    }
+
+    /** Apelat la conectarea Bluetooth cu masina: rearma auto-connect sau o scanare scurta daca nu avem MAC. */
+    static synchronized void nudge() {
+        if (!running || gatt != null || state == ST_CONN) return;
+        String mac = savedMac();
+        if (!mac.isEmpty()) {
+            startAutoConnect(mac);
+        } else if (adapter != null && adapter.isEnabled() && hasPerms() && !scanning) {
+            scanDone = false;
+            startScan();
+        }
     }
 
     /** Reia scanarea BLE (diagnostic: /api/cmd?blescan=1). */
@@ -233,7 +250,7 @@ final class EspBle {
         }
         scanStop = new Runnable() {
             @Override public void run() {
-                if (scanning) { stopScan(); scanning = false; }
+                if (scanning) { stopScan(); scanning = false; scanDone = true; addLog("scan timeout"); }
             }
         };
         H.postDelayed(scanStop, 10000);
@@ -277,6 +294,8 @@ final class EspBle {
             if (match) {
                 addLog("gasit " + NAME + " " + addr + " rssi=" + result.getRssi());
                 stopScan();
+                scanDone = false;
+                if (!addr.isEmpty()) saveMac(addr);
                 connect(dev);
             } else if (name.toUpperCase(Locale.US).contains("SMEG")) {
                 addLog("vazut " + name + " " + addr);
@@ -285,9 +304,23 @@ final class EspBle {
         @Override public void onScanFailed(int errorCode) {
             addLog("scan fail " + errorCode);
             scanning = false;
+            scanDone = true;
             state = ST_ERR;
         }
     };
+
+    /** Auto-connect de fundal (fara scanare activa din aplicatie): controllerul BT se reconecteaza singur. */
+    private static void startAutoConnect(String mac) {
+        if (!running || gatt != null || adapter == null || !adapter.isEnabled() || !hasPerms()) return;
+        try {
+            BluetoothDevice dev = adapter.getRemoteDevice(mac);
+            state = ST_SCAN;
+            BluetoothGatt g = dev.connectGatt(ctx, true, gattCb, BluetoothDevice.TRANSPORT_LE);
+            if (g != null) { gatt = g; addLog("auto-connect " + mac); }
+        } catch (Exception e) {
+            addLog("auto-connect err " + e);
+        }
+    }
 
     private static void connect(BluetoothDevice dev) {
         if (!running) return;
@@ -306,17 +339,27 @@ final class EspBle {
 
     private static void closeGatt(BluetoothGatt g) {
         if (g == null) return;
-        if (gatt == g) { gatt = null; rxChar = null; txChar = null; sMtu = 23; synchronized (NLINE) { NLINE.setLength(0); } }
+        boolean ours = (gatt == g);
+        if (ours) { gatt = null; rxChar = null; txChar = null; sMtu = 23; synchronized (NLINE) { NLINE.setLength(0); } }
         try { g.disconnect(); } catch (Exception ignored) { }
         try { g.close(); } catch (Exception ignored) { }
         if (state == ST_CONN) state = ST_SCAN;
         writeLatch = null;
+        if (ours && running) {
+            H.postDelayed(() -> {
+                if (running && gatt == null) {
+                    String mac = savedMac();
+                    if (!mac.isEmpty()) startAutoConnect(mac);
+                }
+            }, 1000);
+        }
     }
 
     private static final BluetoothGattCallback gattCb = new BluetoothGattCallback() {
         @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 addLog("conn status=" + status);
+                try { BluetoothDevice d = g.getDevice(); if (d != null) saveMac(d.getAddress()); } catch (Exception ignored) { }
                 state = ST_SCAN;
                 startSecurity(g);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {

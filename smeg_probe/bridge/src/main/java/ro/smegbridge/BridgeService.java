@@ -55,6 +55,7 @@ public class BridgeService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         PortalServer.start(this);
+        EspBle.nudge();
         if (intent != null && intent.getBooleanExtra("auto_src", false)
                 && Bt.prefs(this).getBoolean("auto_bt_source", true)) {
             startAutoTasks();

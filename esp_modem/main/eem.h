@@ -26,3 +26,4 @@ void eem_sd_init(void);
 void eem_sd_lock(void);
 void eem_sd_unlock(void);
 bool eem_sd_ensure_locked(void);
+bool eem_sd_reload(void);

@@ -522,6 +522,25 @@ static bool sd_ensure_locked(void)
 
 bool eem_sd_ensure_locked(void) { return sd_ensure_locked(); }
 
+// Remonta FATFS de la zero (dupa ce unitatea a scris pe card prin MSC, cache-ul FatFs
+// din ESP ar fi invechit). Se apeleaza doar cand unitatea nu citeste/scrie MSC.
+bool eem_sd_reload(void)
+{
+    if (!s_sd_mtx) eem_sd_init();
+    if (!s_sd_mtx) return false;
+    eem_sd_lock();
+    if (s_sd_card) {
+        esp_err_t e = esp_vfs_fat_sdcard_unmount(SD_MOUNT, s_sd_card);
+        if (e != ESP_OK) ESP_LOGW(TAG, "SD unmount err %d", (int)e);
+        s_sd_card = NULL;
+        s_sd_ok = false;
+    }
+    s_sd_tried = false;
+    bool ok = sd_ensure_locked();
+    eem_sd_unlock();
+    return ok;
+}
+
 static bool sd_ensure(void)
 {
     eem_sd_lock();

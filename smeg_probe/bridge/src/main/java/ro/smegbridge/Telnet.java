@@ -73,8 +73,95 @@ final class Telnet {
         return b.toString();
     }
 
+    interface LineWatch { void onLine(String line); }
+
     static String run(String host, int port, String cmd, int readMs) {
         return runNet(null, host, port, cmd, readMs);
+    }
+
+    /**
+     * Comenzi lungi (xcopy harta poate dura minute fara output): citeste pana la promptul
+     * shell-ului dupa linia "value = ..." sau pana la timeout/idle. Nu inchide sesiunea
+     * dupa primele 500 ms de liniste.
+     */
+    static String runLong(Network net, String host, int port, String cmd, long maxMs, long idleMs, LineWatch watch) {
+        StringBuilder out = new StringBuilder();
+        Socket s = new Socket();
+        try {
+            boolean pan = false;
+            if (net != null) {
+                try { net.bindSocket(s); pan = true; } catch (Exception ignored) { }
+            } else {
+                String panIp = UnitAddr.panIp();
+                if (host != null && !host.startsWith("127.") && !host.equals("localhost")
+                        && panIp != null && UnitAddr.sameNet(host, panIp))
+                    pan = bindPan(s);
+            }
+            s.connect(new InetSocketAddress(host, port), 4000);
+            s.setSoTimeout(800);
+            InputStream in = s.getInputStream();
+            OutputStream os = s.getOutputStream();
+            byte[] refuse = {
+                    (byte) 0xFF, (byte) 0xFB, 1,
+                    (byte) 0xFF, (byte) 0xFD, 1,
+                    (byte) 0xFF, (byte) 0xFC, 1,
+                    (byte) 0xFF, (byte) 0xFE, 1
+            };
+            try { os.write(refuse); os.flush(); } catch (Exception ignored) { }
+            if (cmd != null && cmd.length() > 0) {
+                os.write((cmd + "\r\n").getBytes("ISO-8859-1"));
+                os.flush();
+            }
+            long t0 = System.currentTimeMillis();
+            long lastData = t0;
+            byte[] buf = new byte[4096];
+            StringBuilder lineBuf = new StringBuilder();
+            boolean sawValue = false;
+            while (true) {
+                long now = System.currentTimeMillis();
+                if (now - t0 > maxMs) { out.append("\n[timeout ").append(maxMs / 1000).append(" s]"); break; }
+                try {
+                    int n = in.read(buf);
+                    if (n <= 0) break;
+                    String chunk = new String(buf, 0, n, "ISO-8859-1");
+                    out.append(chunk);
+                    lastData = System.currentTimeMillis();
+                    if (watch != null) {
+                        for (int i = 0; i < chunk.length(); i++) {
+                            char c = chunk.charAt(i);
+                            if (c == '\n') {
+                                String line = clean(lineBuf.toString()).trim();
+                                lineBuf.setLength(0);
+                                if (!line.isEmpty()) { try { watch.onLine(line); } catch (Exception ignored) { } }
+                            } else if (c != '\r') {
+                                lineBuf.append(c);
+                            }
+                        }
+                    }
+                    if (!sawValue && out.indexOf("value = ") >= 0) sawValue = true;
+                    if (sawValue) {
+                        String tail = out.substring(Math.max(0, out.length() - 12));
+                        int p = tail.lastIndexOf("->");
+                        if (p >= 0) {
+                            boolean onlyWs = true;
+                            for (int i = p + 2; i < tail.length(); i++) {
+                                char c = tail.charAt(i);
+                                if (c != ' ' && c != '\r' && c != '\n' && c != 0) { onlyWs = false; break; }
+                            }
+                            if (onlyWs) break;
+                        }
+                    }
+                    if (out.length() > 4 * 1024 * 1024) break;
+                } catch (SocketTimeoutException te) {
+                    if (System.currentTimeMillis() - lastData >= idleMs) break;
+                }
+            }
+        } catch (Exception e) {
+            out.append("ERR ").append(e.getClass().getSimpleName()).append(": ").append(e.getMessage());
+        } finally {
+            try { s.close(); } catch (Exception ignored) { }
+        }
+        return clean(out.toString());
     }
 
     /** Ca run(), dar cu socketul legat explicit la reteaua data (ex. WiFi AP-ul ESP). */

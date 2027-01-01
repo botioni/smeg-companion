@@ -59,7 +59,8 @@ static void proxy_conn_task(void *arg)
     while (1) {
         fd_set rf; FD_ZERO(&rf); FD_SET(c, &rf); FD_SET(u, &rf);
         int maxfd = c > u ? c : u;
-        struct timeval tv = { .tv_sec = 30, .tv_usec = 0 };
+        // 30 min: xcopy de harta (sute MB) nu scoate nimic pe socket cat copiaza un fisier mare
+        struct timeval tv = { .tv_sec = 1800, .tv_usec = 0 };
         int sr = select(maxfd + 1, &rf, NULL, NULL, &tv);
         if (sr < 0) break;
         if (sr == 0) { ESP_LOGI(TAG, "idle timeout"); break; }

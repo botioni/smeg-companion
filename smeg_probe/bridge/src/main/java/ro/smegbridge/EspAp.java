@@ -27,6 +27,7 @@ final class EspAp {
 
     interface Cb { void ok(Network net); void fail(String msg); }
     interface Progress { void onProgress(int sent, int total); }
+    interface Src { InputStream open() throws Exception; long length(); }
 
     /** Parseaza /api/status tolerant la bug-ul v0.45-v0.49 (lipseste virgula in array-ul lcd: ["titlu""linie"). */
     static org.json.JSONObject parseStatus(String js) throws Exception {
@@ -303,6 +304,68 @@ final class EspAp {
             if (!isBindError(e)) throw e;
             try { return postBound(net, url, body, contentType, pg); }
             catch (Exception e2) { return postPlain(url, body, contentType, pg); }
+        }
+    }
+
+    private static void streamPostSrc(HttpURLConnection c, Src src, String contentType, Progress pg) throws Exception {
+        long total = src.length();
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", contentType);
+        c.setFixedLengthStreamingMode(total);
+        long sent = 0;
+        int lastPct = -1;
+        try (InputStream in = src.open(); OutputStream out = c.getOutputStream()) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                if (n == 0) continue;
+                out.write(buf, 0, n);
+                sent += n;
+                int pct = total <= 0 ? 100 : (int) (sent * 100 / total);
+                if (pg != null && pct != lastPct) {
+                    lastPct = pct;
+                    pg.onProgress((int) sent, (int) total);
+                }
+            }
+            out.flush();
+        }
+        if (pg != null) pg.onProgress((int) sent, (int) total);
+        if (sent != total) throw new Exception("trimis " + sent + " din " + total + " B");
+    }
+
+    private static String postStreamPlain(String url, Src src, String contentType, Progress pg) throws Exception {
+        HttpURLConnection c = openPlain(url, 120000);
+        streamPostSrc(c, src, contentType, pg);
+        try { return new String(readAll(c), "UTF-8"); }
+        finally { c.disconnect(); }
+    }
+
+    private static String postStreamBound(Network net, String url, Src src, String contentType, Progress pg) throws Exception {
+        synchronized (BIND_LOCK) {
+            ConnectivityManager cm = appCtx == null ? null
+                    : (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            try {
+                if (cm != null) { try { cm.bindProcessToNetwork(net); } catch (Exception ignored) { } }
+                return postStreamPlain(url, src, contentType, pg);
+            } finally {
+                if (cm != null) { try { cm.bindProcessToNetwork(null); } catch (Exception ignored) { } }
+            }
+        }
+    }
+
+    static String postStream(Network net, String url, Src src, String contentType, Progress pg) throws Exception {
+        if (net == null || vpnActive(appCtx)) {
+            return postStreamPlain(url, src, contentType, pg);
+        }
+        try {
+            HttpURLConnection c = open(net, url, 120000);
+            streamPostSrc(c, src, contentType, pg);
+            try { return new String(readAll(c), "UTF-8"); }
+            finally { c.disconnect(); }
+        } catch (Exception e) {
+            if (!isBindError(e)) throw e;
+            return postStreamBound(net, url, src, contentType, pg);
         }
     }
 

@@ -234,6 +234,7 @@ public class MainActivity extends Activity {
         root.addView(button("Muzica pe card (WiFi)", true, this::pickMusic), lp(6, 4));
         root.addView(button("Modem ESP (WiFi AP): setari / OTA", true, this::showEspDialog), lp(6, 4));
         root.addView(button("Pagina unitate: scrie in ESP + instaleaza (WiFi)", true, this::showPageDialog), lp(6, 16));
+        root.addView(button("Harta 020: net -> ESP -> unitate", true, this::showMapDialog), lp(6, 4));
 
         // location card
         LinearLayout loc = new LinearLayout(this);
@@ -677,6 +678,16 @@ public class MainActivity extends Activity {
     private TextView upPct, upStep, upLog;
     private android.widget.Button upCloseBtn;
     private volatile boolean upRunning = false;
+    private Dialog mapDlg, mapMenuDlg;
+    private android.widget.ProgressBar mapBar;
+    private TextView mapPct, mapStep, mapLog;
+    private android.widget.Button mapCloseBtn;
+    private volatile boolean mapRunning = false;
+    private static final int REQ_MAPZIP = 81;
+    private static final String MAP_PATCH_URL =
+            "https://github.com/botioni/smeg-companion/releases/download/map-020-v12/MAPFILES_020_v12.zip";
+    private static final String MAP_UPDATE_URL =
+            "https://github.com/botioni/smeg-companion/releases/download/map-020-v12/SMEG_020_UPDATE_Toata_regiunea_020.zip";
 
     private void espSay(String s) {
         ui.post(() -> { if (espStatus != null) espStatus.setText(s); });
@@ -1608,6 +1619,16 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_MAPZIP && res == RESULT_OK && data != null && data.getData() != null) {
+            final android.net.Uri uri = data.getData();
+            new AlertDialog.Builder(this)
+                    .setTitle("Ce fel de ZIP?")
+                    .setItems(new String[]{"Patch manual MAPFILES (-> /MAPFILES pe card)",
+                            "Update oficial complet (-> radacina cardului)"},
+                            (d, which) -> startMapUri(which == 0 ? "mapfiles" : "official", uri))
+                    .setNegativeButton("Anuleaza", null).show();
+            return;
+        }
         if (req == REQ_MUSIC && res == RESULT_OK && data != null) {
             java.util.List<UpItem> items = new java.util.ArrayList<>();
             android.content.ClipData clip = data.getClipData();
@@ -1682,6 +1703,303 @@ public class MainActivity extends Activity {
                 ui.post(() -> toast("Eroare stick: " + e));
             }
         }, "page-stick").start();
+    }
+
+    // ---------------- Harta 020: net -> ESP -> unitate ----------------
+    private void showMapDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(label("Transfer harta 020 prin cardul ESP (WiFi AP).", 11, MUTED, false), lp(0, 4));
+
+        box.addView(label("1. De pe net / telefon pe cardul ESP (~1.2 GB liberi)", 11, ACCENT, true), lp(0, 10));
+        EditText eUrl = input(MAP_PATCH_URL);
+        String lastUrl = Bt.prefs(this).getString("map_last_url", "");
+        if (lastUrl.isEmpty()) lastUrl = MAP_PATCH_URL;
+        eUrl.setText(lastUrl);
+        box.addView(eUrl, lp(0, 4));
+        box.addView(button("Pune URL GitHub: patch MAPFILES", false, () -> eUrl.setText(MAP_PATCH_URL)), lp(0, 3));
+        box.addView(button("Pune URL GitHub: update oficial", false, () -> eUrl.setText(MAP_UPDATE_URL)), lp(0, 3));
+        box.addView(label("Patch manual = MAPFILES_020_v12.zip -> /MAPFILES pe card.\n"
+                + "Update oficial = ZIP complet -> radacina cardului (DATA/, MAPPE/, UPG/...).\n"
+                + "Implicit: link GitHub (nu mai e nevoie de server pe PC).",
+                10, MUTED, false), lp(0, 4));
+        box.addView(button("Descarca de pe net -> ESP (patch manual /MAPFILES)", true, () -> {
+            String u = eUrl.getText().toString().trim();
+            if (u.isEmpty()) { toast("Pune URL-ul fisierului ZIP."); return; }
+            Bt.prefs(this).edit().putString("map_last_url", u).apply();
+            if (mapMenuDlg != null) mapMenuDlg.dismiss();
+            startMapUrl("mapfiles", u);
+        }), lp(0, 4));
+        box.addView(button("Descarca de pe net -> ESP (update oficial in radacina)", false, () -> {
+            String u = eUrl.getText().toString().trim();
+            if (u.isEmpty()) { toast("Pune URL-ul fisierului ZIP."); return; }
+            Bt.prefs(this).edit().putString("map_last_url", u).apply();
+            if (mapMenuDlg != null) mapMenuDlg.dismiss();
+            startMapUrl("official", u);
+        }), lp(0, 4));
+        box.addView(button("Alege ZIP din telefon -> ESP...", false, () -> {
+            if (mapMenuDlg != null) mapMenuDlg.dismiss();
+            pickMapZip();
+        }), lp(0, 4));
+
+        box.addView(label("2. Salveaza harta veche de pe unitate pe cardul ESP", 11, ACCENT, true), lp(0, 10));
+        box.addView(button("Backup harta veche (unitate -> ESP)", true, () -> {
+            if (mapMenuDlg != null) mapMenuDlg.dismiss();
+            startMapBackup();
+        }), lp(0, 4));
+
+        box.addView(label("3. Copiaza din ESP in unitate (/sdhc:0/MAPPE/020)", 11, ACCENT, true), lp(0, 10));
+        box.addView(button("Copiaza /bd0/MAPFILES in unitate (test rapid)", true, () -> {
+            if (mapMenuDlg != null) mapMenuDlg.dismiss();
+            confirmMapCopy();
+        }), lp(0, 4));
+        box.addView(button("Restaureaza un backup din ESP...", false, () -> {
+            if (mapMenuDlg != null) mapMenuDlg.dismiss();
+            pickMapRestore();
+        }), lp(0, 4));
+        box.addView(button("Reboot unitate (dupa copiere)", false, () -> {
+            if (mapMenuDlg != null) mapMenuDlg.dismiss();
+            confirmMapReboot();
+        }), lp(0, 4));
+
+        TextView note = label("Backup-ul este obligatoriu inainte de copiere. Dupa copiere fa reboot unitatii. "
+                + "Daca backup-ul nu incape pe card, elibereaza spatiu (ex. sterge muzica).", 10, MUTED, false);
+        note.setLineSpacing(0, 1.2f);
+        box.addView(note, lp(0, 10));
+        box.addView(button("Inchide", false, () -> { if (mapMenuDlg != null) mapMenuDlg.dismiss(); }), lp(0, 4));
+        mapMenuDlg = darkDialog("Harta 020 (ESP)", box);
+        mapMenuDlg.show();
+    }
+
+    private void mapUi(int pct, String step, String logAdd, boolean fail) {
+        ui.post(() -> {
+            if (mapBar != null) {
+                if (pct < 0) {
+                    mapBar.setIndeterminate(true);
+                } else {
+                    mapBar.setIndeterminate(false);
+                    mapBar.setProgress(Math.max(0, Math.min(100, pct)));
+                }
+                mapBar.setProgressTintList(android.content.res.ColorStateList.valueOf(
+                        fail ? 0xFFFF6B6B : (pct >= 100 ? 0xFF37D67A : 0xFF38BDF8)));
+            }
+            if (mapPct != null) {
+                mapPct.setText(pct < 0 ? "..." : (fail ? "!" : pct + "%"));
+                mapPct.setTextColor(fail ? 0xFFFF8A8A : (pct >= 100 ? 0xFF37D67A : 0xFFE8F2FB));
+            }
+            if (step != null && mapStep != null) mapStep.setText(step);
+            if (logAdd != null && mapLog != null) {
+                CharSequence cur = mapLog.getText();
+                String s = (cur == null ? "" : cur.toString()) + logAdd + "\n";
+                if (s.length() > 30000) s = s.substring(s.length() - 30000);
+                mapLog.setText(s);
+            }
+        });
+    }
+
+    private void openMapProgress(String title) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        mapStep = label("Pregatesc...", 14, TEXT, true);
+        box.addView(mapStep, lp(0, 10));
+        mapBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        mapBar.setIndeterminate(true);
+        box.addView(mapBar, new LinearLayout.LayoutParams(-1, dp(12)));
+        mapPct = label("...", 26, TEXT, true);
+        mapPct.setGravity(Gravity.CENTER);
+        box.addView(mapPct, lp(6, 8));
+        mapLog = label("", 11, TEXT, false);
+        mapLog.setTypeface(Typeface.MONOSPACE);
+        mapLog.setTextIsSelectable(true);
+        mapLog.setBackground(bg(0xFF050D16, 10));
+        mapLog.setPadding(dp(10), dp(8), dp(10), dp(8));
+        mapLog.setLineSpacing(0, 1.2f);
+        mapLog.setMinHeight(dp(100));
+        box.addView(mapLog, lp(0, 10));
+        mapCloseBtn = button("Inchide", false, () -> { if (mapDlg != null) mapDlg.dismiss(); });
+        mapCloseBtn.setEnabled(false);
+        mapCloseBtn.setAlpha(0.4f);
+        box.addView(mapCloseBtn, lp(0, 4));
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        mapDlg = darkDialog(title, box);
+        mapDlg.setCancelable(false);
+        mapDlg.setOnDismissListener(d -> {
+            mapBar = null; mapPct = null; mapStep = null; mapLog = null; mapCloseBtn = null; mapDlg = null;
+            mapRunning = false;
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            espRelease();
+        });
+        mapDlg.show();
+        mapRunning = true;
+    }
+
+    private void mapFinish(boolean fail) {
+        mapRunning = false;
+        ui.post(() -> {
+            if (mapDlg != null) mapDlg.setCancelable(true);
+            if (mapCloseBtn != null) { mapCloseBtn.setEnabled(true); mapCloseBtn.setAlpha(1f); }
+        });
+    }
+
+    private void mapFail(String msg) {
+        mapUi(-1, "Eroare", "Eroare: " + msg, true);
+        mapFinish(true);
+    }
+
+    private interface MapNetAction { void run(Network net); }
+
+    private void mapWithNet(MapNetAction act) {
+        if (EspAp.vpnActive(this) || !EspAp.autoAp(this)) { act.run(null); return; }
+        if (espNet != null) { act.run(espNet); return; }
+        mapUi(-1, "Ma conectez la " + espSsid() + "...", "Accepta dialogul Android de conectare la " + espSsid(), false);
+        espCb = EspAp.request(this, new EspAp.Cb() {
+            @Override public void ok(Network net) { espNet = net; act.run(net); }
+            @Override public void fail(String msg) {
+                espCb = null;
+                mapFail(msg + "\nDeschide setarile WiFi si alege " + espSsid() + " (parola " + espPass() + ").");
+            }
+        });
+    }
+
+    private void startMapUrl(String mode, String url) {
+        openMapProgress("Harta 020: descarcare");
+        new Thread(() -> {
+            try {
+                java.io.File dst = new java.io.File(getCacheDir(), "map_src.zip");
+                final long[] lastUi = {0};
+                MapDeploy.downloadUrl(url, dst, (done, total) -> {
+                    long now = System.currentTimeMillis();
+                    if (now - lastUi[0] < 200 && (total <= 0 || done != total)) return;
+                    lastUi[0] = now;
+                    int pct = total > 0 ? (int) (done * 30 / total) : -1;
+                    mapUi(pct, "Descarc de pe net: " + (done / 1048576) + " / "
+                            + (total > 0 ? (total / 1048576) + " MB" : "? MB"), null, false);
+                });
+                mapUi(30, "Descarcare gata (" + (dst.length() / 1048576) + " MB). Conectez la ESP...",
+                        "Fisier: " + dst.length() + " B (mod " + mode + ")", false);
+                runOnUiThread(() -> mapWithNet(net ->
+                        new Thread(() -> runMapUpload(net, dst, mode, true)).start()));
+            } catch (Exception e) {
+                mapFail("Descarcare: " + e);
+            }
+        }, "map-dl").start();
+    }
+
+    private void pickMapZip() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, REQ_MAPZIP); }
+        catch (Exception e) { toast("Nu pot deschide selectorul: " + e); }
+    }
+
+    private void startMapUri(String mode, android.net.Uri uri) {
+        openMapProgress("Harta 020: copiez ZIP in cache");
+        new Thread(() -> {
+            try {
+                java.io.File dst = new java.io.File(getCacheDir(), "map_src.zip");
+                final long[] lastUi = {0};
+                MapDeploy.copyUri(this, uri, dst, (done, total) -> {
+                    long now = System.currentTimeMillis();
+                    if (now - lastUi[0] < 200 && (total <= 0 || done != total)) return;
+                    lastUi[0] = now;
+                    int pct = total > 0 ? (int) (done * 30 / total) : -1;
+                    mapUi(pct, "Copiez fisierul: " + (done / 1048576) + " MB", null, false);
+                });
+                mapUi(30, "Fisier pregatit (" + (dst.length() / 1048576) + " MB). Conectez la ESP...",
+                        "ZIP local: " + dst.length() + " B (mod " + mode + ")", false);
+                runOnUiThread(() -> mapWithNet(net ->
+                        new Thread(() -> runMapUpload(net, dst, mode, true)).start()));
+            } catch (Exception e) {
+                mapFail("Copiere fisier: " + e);
+            }
+        }, "map-cp").start();
+    }
+
+    private void runMapUpload(Network net, java.io.File file, String mode, boolean mapped) {
+        int base = mapped ? 30 : 0;
+        int span = 100 - base;
+        try {
+            MapDeploy.uploadZip(net, this, file, mode, (pct, step, logAdd, fail) -> {
+                int mp = pct < 0 ? -1 : base + pct * span / 100;
+                mapUi(mp, step, logAdd, fail);
+            });
+            mapUi(100, "Gata! Fisierele sunt pe cardul ESP (" + mode + ")", null, false);
+            mapFinish(false);
+        } catch (Exception e) {
+            mapFail("Transfer ESP: " + e);
+        }
+    }
+
+    private void startMapBackup() {
+        openMapProgress("Harta 020: backup");
+        mapWithNet(net -> new Thread(() -> {
+            try {
+                MapDeploy.backupMap(this, net, (p, s, lg, f) -> mapUi(p, s, lg, f));
+                mapFinish(false);
+            } catch (Exception e) { mapFail("Backup: " + e); }
+        }, "map-bkp").start());
+    }
+
+    private void confirmMapCopy() {
+        new AlertDialog.Builder(this)
+                .setTitle("Copiaza harta noua in unitate?")
+                .setMessage("Copiaza /bd0/MAPFILES peste /sdhc:0/MAPPE/020.\n\n"
+                        + "Ai facut backup-ul hartii vechi pe cardul ESP? "
+                        + "Daca nu, anuleaza si ruleaza intai Backup.")
+                .setPositiveButton("Copiaza", (d, w) -> startMapCopy())
+                .setNegativeButton("Anuleaza", null).show();
+    }
+
+    private void startMapCopy() {
+        openMapProgress("Harta 020: copiere in unitate");
+        mapWithNet(net -> new Thread(() -> {
+            try {
+                MapDeploy.copyMapFilesToUnit(this, net, (p, s, lg, f) -> mapUi(p, s, lg, f));
+                mapFinish(false);
+            } catch (Exception e) { mapFail("Copiere: " + e); }
+        }, "map-copy2").start());
+    }
+
+    private void pickMapRestore() {
+        openMapProgress("Harta 020: caut backupuri");
+        mapWithNet(net -> new Thread(() -> {
+            try {
+                java.util.List<String> list = MapDeploy.listBackups(this, net);
+                ui.post(() -> {
+                    if (mapDlg != null) { mapDlg.setCancelable(true); mapDlg.dismiss(); }
+                    if (list.isEmpty()) { toast("Nu am gasit backupuri in /bd0/MAPBACKUP"); return; }
+                    new AlertDialog.Builder(this).setTitle("Alege backupul de restaurat")
+                            .setItems(list.toArray(new String[0]), (d, which) -> startMapRestore(list.get(which)))
+                            .setNegativeButton("Anuleaza", null).show();
+                });
+            } catch (Exception e) { mapFail("Lista backupuri: " + e); }
+        }, "map-lsb").start());
+    }
+
+    private void startMapRestore(String name) {
+        openMapProgress("Harta 020: restaurez " + name);
+        mapWithNet(net -> new Thread(() -> {
+            try {
+                MapDeploy.restoreBackup(this, net, name, (p, s, lg, f) -> mapUi(p, s, lg, f));
+                mapFinish(false);
+            } catch (Exception e) { mapFail("Restaurare: " + e); }
+        }, "map-rst").start());
+    }
+
+    private void confirmMapReboot() {
+        new AlertDialog.Builder(this).setTitle("Reboot unitate")
+                .setMessage("Trimite reboot() unitatii? Conexiunea se va inchide, unitatea reporneste.")
+                .setPositiveButton("Reboot", (d, w) -> {
+                    openMapProgress("Harta 020: reboot");
+                    mapWithNet(net -> new Thread(() -> {
+                        try {
+                            MapDeploy.rebootUnit(this, net, (p, s, lg, f) -> mapUi(p, s, lg, f));
+                            mapFinish(false);
+                        } catch (Exception e) { mapFail("Reboot: " + e); }
+                    }, "map-reboot").start());
+                })
+                .setNegativeButton("Anuleaza", null).show();
     }
 
     private void refresh() {

@@ -53,6 +53,10 @@ AP-ul `SMEG-MODEM` (parola `smeg1234`, IP `192.168.4.1`) ramane pornit mereu:
 - `GET /api/status` - JSON: `fw`, `fw_str`, `sta`, `ssid`, `ip`, `gw`, `bridge`, `ppp`, `usb`, `ota`.
 - `GET /api/settings` - JSON setari curente; cu parametrii `ssid`, `pass`, `timeout`, `bridge` le salveaza in NVS.
 - `POST /api/ota` (body = `smeg_modem.bin`) - OTA direct prin AP (scrie in cealalta partitie si reporneste).
+- `POST /api/upload?dir=<folder>&name=<fisier>` - scrie un fisier pe cardul SD (streaming, 4 KB bucati).
+- `GET /api/files?dir=<folder>` - listeaza JSON fisierele din folderul de pe card.
+- `GET /api/sd_reload` (v0.76+) - remonta FATFS de la zero (dupa scrieri MSC ale unitatii pe `/bd0`)
+  si intoarce `{"ok":..,"sd":..,"err":..,"total":..,"free":..}`.
 
 Bridge 10.40 are butonul **"Modem ESP (WiFi AP): setari / OTA"**: cere telefonului sa se
 conecteze la `SMEG-MODEM` (Android `WifiNetworkSpecifier` + dialog de confirmare), citeste

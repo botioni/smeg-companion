@@ -25,6 +25,7 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "eem.h"
+#include "esp_vfs_fat.h"
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -662,6 +663,29 @@ static esp_err_t http_files(httpd_req_t *req)
     return r;
 }
 
+static esp_err_t http_sd_reload(httpd_req_t *req)
+{
+    smeg_crumb("h_sdrld");
+    ESP_LOGI(TAG, "HTTP80 /api/sd_reload");
+    bool ok = eem_sd_reload();
+    uint64_t total = 0, freeb = 0;
+    if (ok) esp_vfs_fat_info("/sdcard", &total, &freeb);
+    int opened = 0, sd_ok = 0, sd_err = 0;
+    unsigned cmds = 0;
+    eem_diag_get(&opened, &cmds, &sd_ok, &sd_err);
+    ESP_LOGI(TAG, "sd_reload ok=%d total=%llu free=%llu", (int)ok,
+             (unsigned long long)total, (unsigned long long)freeb);
+    char js[192];
+    snprintf(js, sizeof js,
+             "{\"ok\":%s,\"sd\":%d,\"err\":%d,\"total\":%llu,\"free\":%llu}",
+             ok ? "true" : "false", sd_ok, sd_err,
+             (unsigned long long)total, (unsigned long long)freeb);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    hdr_cors(req);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, js);
+}
+
 static esp_err_t http_screen(httpd_req_t *req)
 {
     smeg_crumb("h_screen");
@@ -798,6 +822,7 @@ void wifi_cfg_start_http(void)
     httpd_uri_t u12 = { .uri = "/api/display", .method = HTTP_GET, .handler = http_display };
     httpd_uri_t u13 = { .uri = "/api/screen", .method = HTTP_GET, .handler = http_screen };
     httpd_uri_t u14 = { .uri = "/api/ble_reset", .method = HTTP_GET, .handler = http_ble_reset };
+    httpd_uri_t u15 = { .uri = "/api/sd_reload", .method = HTTP_GET, .handler = http_sd_reload };
     httpd_uri_t u9 = { .uri = "/*", .method = HTTP_GET, .handler = http_notfound };
     httpd_register_uri_handler(s_srv, &u1);
     httpd_register_uri_handler(s_srv, &u2);
@@ -812,6 +837,7 @@ void wifi_cfg_start_http(void)
     httpd_register_uri_handler(s_srv, &u12);
     httpd_register_uri_handler(s_srv, &u13);
     httpd_register_uri_handler(s_srv, &u14);
+    httpd_register_uri_handler(s_srv, &u15);
     httpd_register_uri_handler(s_srv, &u9);
     ESP_LOGI(TAG, "portal pe http://192.168.4.1");
 }

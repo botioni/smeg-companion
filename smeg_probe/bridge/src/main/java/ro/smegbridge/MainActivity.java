@@ -686,8 +686,6 @@ public class MainActivity extends Activity {
     private static final int REQ_MAPZIP = 81;
     private static final String MAP_PATCH_URL =
             "https://github.com/botioni/smeg-companion/releases/download/map-020-v12/MAPFILES_020_v12.zip";
-    private static final String MAP_UPDATE_URL =
-            "https://github.com/botioni/smeg-companion/releases/download/map-020-v12/SMEG_020_UPDATE_Toata_regiunea_020.zip";
 
     private void espSay(String s) {
         ui.post(() -> { if (espStatus != null) espStatus.setText(s); });
@@ -1718,10 +1716,8 @@ public class MainActivity extends Activity {
         eUrl.setText(lastUrl);
         box.addView(eUrl, lp(0, 4));
         box.addView(button("Pune URL GitHub: patch MAPFILES", false, () -> eUrl.setText(MAP_PATCH_URL)), lp(0, 3));
-        box.addView(button("Pune URL GitHub: update oficial", false, () -> eUrl.setText(MAP_UPDATE_URL)), lp(0, 3));
-        box.addView(label("Patch manual = MAPFILES_020_v12.zip -> /MAPFILES pe card.\n"
-                + "Update oficial = ZIP complet -> radacina cardului (DATA/, MAPPE/, UPG/...).\n"
-                + "Implicit: link GitHub (nu mai e nevoie de server pe PC).",
+        box.addView(label("Patch manual = MAPFILES_020_v12.zip -> /MAPFILES pe card (link GitHub precompletat).\n"
+                + "Update oficial = ZIP complet -> radacina cardului (doar din fisier local / URL propriu; nu e pe GitHub).",
                 10, MUTED, false), lp(0, 4));
         box.addView(button("Descarca de pe net -> ESP (patch manual /MAPFILES)", true, () -> {
             String u = eUrl.getText().toString().trim();
